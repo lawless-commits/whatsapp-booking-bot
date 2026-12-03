@@ -134,6 +134,8 @@ quick services that a free stylist can fit in, such as cuts. Everything else wai
     async book({ location, service, minutes, date, start, name, phone }) { /* save it */ } }
   ```
 
+- `src/incoming.js` decides which messages to answer: private text chats only, never groups, status updates or
+  your own messages.
 - `src/main.js` connects to WhatsApp through [Baileys](https://github.com/WhiskeySockets/Baileys), the same way
   WhatsApp Web does. It answers private chats only, one message at a time per chat, and shows "typing…" at a
   human pace.

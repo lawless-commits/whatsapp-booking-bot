@@ -7,6 +7,7 @@ import makeWASocket, { DisconnectReason, useMultiFileAuthState } from '@whiskeys
 import { readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { handle, oneAtATime } from './flow.js';
 import { jsonCalendar, saveJson } from './calendar-json.js';
+import { toAnswer } from './incoming.js';
 
 const config = JSON.parse(readFileSync(process.env.CONFIG ?? 'config.json', 'utf8'));
 const digits = (s) => (s ?? '').replace(/\D/g, '');
@@ -45,13 +46,9 @@ async function start() {
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (type !== 'notify') return; // only new messages, not history being synced
     for (const msg of messages) {
-      const jid = msg.key.remoteJid;
-      // Private chats only: never groups, status updates, channels, or the salon's own messages.
-      if (msg.key.fromMe || !jid || !/@(s\.whatsapp\.net|lid)$/.test(jid)) continue;
-      const text = msg.message?.conversation ?? msg.message?.extendedTextMessage?.text;
-      if (!text) continue;
-      const phone = digits(msg.key.senderPn ?? msg.key.remoteJidAlt ?? jid);
-      if (ONLY_FROM.length && !ONLY_FROM.includes(phone)) continue;
+      const incoming = toAnswer(msg, ONLY_FROM);
+      if (!incoming) continue;
+      const { jid, text, phone } = incoming;
 
       // Replies to one chat go out in order; the conversation step itself runs one at a time across all chats.
       queues[jid] = (queues[jid] ?? Promise.resolve()).then(() => reply(sock, msg, jid, text, phone));
@@ -63,14 +60,14 @@ const queues = {};
 async function reply(sock, msg, jid, text, phone) {
   try {
     const r = await inTurn(async () => {
-      const r = await handle({ state: chats[jid] ?? null, text, from: `+${phone}`, now: new Date(), config, calendar });
+      const r = await handle({ state: chats[jid] ?? null, text, from: phone ? `+${phone}` : 'a customer (number hidden by WhatsApp)', now: new Date(), config, calendar });
       if (r.state) chats[jid] = r.state; else delete chats[jid];
       saveJson(STATES, chats);
       return r;
     });
+    if (r.replies.length) await sock.readMessages([msg.key]);
     for (const line of r.replies) {
       // Reply at a person's pace, with "typing…", so it reads like the salon and not a spam bot.
-      await sock.readMessages([msg.key]);
       await sock.sendPresenceUpdate('composing', jid);
       await pause(1200 + Math.min(line.length * 25, 3000));
       await sock.sendMessage(jid, { text: line });
