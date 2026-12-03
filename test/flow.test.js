@@ -125,6 +125,24 @@ test('every open time is offered, including the afternoon', async () => {
   assert.match(replies.at(-1), /\n17\. 16:00$/);
 });
 
+test('a day split around lunch offers both parts', async () => {
+  const split = structuredClone(config);
+  split.locations.city.hours = [
+    { days: ['Saturday'], opens: '08:00', closes: '12:00' },
+    { days: ['Saturday'], opens: '13:00', closes: '17:00' },
+  ];
+  const times = await freeTimes(split, jsonCalendar(), 'city', blowDry, '2026-12-05', NOW);
+  assert.ok(times.includes('11:00') && times.includes('13:00') && times.includes('16:00'), times.join(' '));
+  assert.ok(!times.includes('12:00') && !times.includes('12:30'), 'nothing in the lunch break');
+  assert.deepEqual(times, [...times].sort(), 'in time order');
+});
+
+test('trigger words with spaces around them still match', async () => {
+  const cfg = { ...config, triggers: [' book ', 'appointment '] };
+  assert.equal((await chat(['can I book'], { cfg })).replies.length, 1);
+  assert.equal((await chat(['an appointment now please'], { cfg })).replies.length, 1);
+});
+
 test('trigger words work in any script, as whole words only', async () => {
   const cfg = { ...config, triggers: ['записаться', 'حجز', 'book'] };
   assert.equal((await chat(['Хочу записаться'], { cfg })).replies.length, 1, 'Cyrillic');
