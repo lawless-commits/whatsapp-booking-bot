@@ -1,0 +1,6 @@
+node_modules/
+auth/
+state/
+*.log
+# Your own settings: copy config.example.json to config.json
+config.json

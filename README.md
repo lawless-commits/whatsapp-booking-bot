@@ -1,0 +1,175 @@
+# WhatsApp Booking Bot
+
+**Let customers book appointments on WhatsApp, around the clock, on the number they already message.**
+A free, open-source booking bot for salons, barbers, nail techs, spas, clinics and any small business that takes
+bookings on WhatsApp.
+
+[![test](https://github.com/lawless-commits/whatsapp-booking-bot/actions/workflows/test.yml/badge.svg)](https://github.com/lawless-commits/whatsapp-booking-bot/actions/workflows/test.yml)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)
+![Node 22+](https://img.shields.io/badge/node-22%2B-brightgreen.svg)
+
+- 💸 **No AI fees and no per-message costs.** Customers pick from numbered options, so it never misreads anyone and
+  never costs a cent to run.
+- 📱 **Works with your normal WhatsApp.** It links like WhatsApp Web. You don't need the WhatsApp Business API,
+  Meta approval or a new number.
+- 🗓️ **Never double-books.** Taken times aren't offered, and the time is checked again just before booking.
+- 🏠 **One location or many.** With one location the bot goes straight to your services.
+- 🔔 **You stay in the loop.** Every booking, and every customer who gets stuck, lands in your own chat.
+- 🙋 **Leaves your other chats alone.** Only messages about booking start it. Friends, questions and complaints are
+  left for you.
+
+## What your customers see
+
+```
+Customer: Hi, can I book please?
+Bot:      Hi! 👋 Let's get you booked at Example Hair Studio.
+          Which salon?
+          1. City Centre
+          2. Northside
+          Reply with a number (0 to stop at any time).
+Customer: 1
+Bot:      City Centre. What would you like?
+          1. Cut and blow dry
+          2. Blow dry
+          3. Colour
+          4. Gel nails
+Customer: 2
+Bot:      Blow dry. Which day?
+          1. Friday 4 Dec
+          2. Saturday 5 Dec
+          3. Tuesday 8 Dec
+Customer: 1
+Bot:      Friday 4 Dec. What time?
+          1. 10:30
+          2. 11:00
+          3. 11:30
+Customer: 1
+Bot:      Last step: what name should we book under?
+Customer: Thandi M
+Bot:      You're booked! ✅
+          Blow dry at Example Hair Studio City Centre
+          Friday 4 Dec at 10:30
+          Name: Thandi M
+          To change or cancel, call 010 000 0000.
+```
+
+And in your own WhatsApp:
+
+```
+📅 Booking bot: New booking: Thandi M (+27820000000), Blow dry at City Centre, Friday 4 Dec 10:30.
+```
+
+## Quick start
+
+You need [Node.js](https://nodejs.org) 22 or newer and a computer that stays on, such as an old laptop, a
+Raspberry Pi or a small cloud server.
+
+```bash
+git clone https://github.com/lawless-commits/whatsapp-booking-bot.git
+cd whatsapp-booking-bot
+npm install
+cp config.example.json config.json   # then put in your business, hours and services
+```
+
+**Try it safely first.** `ONLY_FROM` makes the bot answer only the numbers you list, so real customers are left
+alone while you test:
+
+```bash
+WA_NUMBER=27821234567 ONLY_FROM=27831234567 npm start
+```
+
+The first run prints a pairing code. On the business phone, open **WhatsApp → Linked devices → Link a device →
+Link with phone number instead** and enter it. The link is saved in `auth/`, so you only do this once. Then message
+"book" from the test number.
+
+When you're happy, start it without `ONLY_FROM`. To keep it running after restarts, use systemd, pm2 or Docker.
+
+| Setting | What it does |
+| --- | --- |
+| `WA_NUMBER` | The business's WhatsApp number in international format, without `+` (used for the pairing code) |
+| `ONLY_FROM` | Comma-separated numbers the bot may answer. Leave it out to answer everyone |
+| `OWNER_NUMBER` | Where booking notes go. The default is `WA_NUMBER`, which puts them in your "message yourself" chat |
+| `CONFIG` | Settings file to use. The default is `config.json` |
+
+## Settings (`config.json`)
+
+```jsonc
+{
+  "business": "Example Hair Studio",
+  "location_word": "salon",            // "Which salon?" ("branch", "studio", …)
+  "time_zone": "Africa/Johannesburg",  // any IANA time zone
+  "triggers": ["book", "booking", "appointment"],  // words that start a booking (add your languages)
+  "slot_minutes": 30,                  // start times every 30 minutes
+  "notice_minutes": 60,                // earliest booking is an hour from now
+  "days_ahead": 14,                    // how far ahead to look for open days
+  "locations": {
+    "city": {
+      "name": "City Centre",
+      "phone": "010 000 0000",         // optional: shown for changes and cancellations
+      "hours": [
+        { "days": ["Tuesday", "Wednesday", "Thursday"], "opens": "08:00", "closes": "17:00" },
+        { "days": ["Saturday"], "opens": "08:00", "closes": "14:00" }
+      ],
+      "services": [
+        { "name": "Cut and blow dry", "minutes": 40, "overlap": true },
+        { "name": "Colour", "minutes": 90 }
+      ]
+    }
+  }
+}
+```
+
+`"overlap": true` lets a service be booked even when another booking is already at that time. This is useful for
+quick services that a free stylist can fit in, such as cuts. Everything else waits for a free slot.
+
+## How it works
+
+- `src/flow.js` holds the whole conversation as plain logic, with no WhatsApp code in it: state and message in,
+  replies out. That makes it easy to test and to reuse with Telegram, SMS or a website chat.
+- `src/calendar-json.js` stores bookings in `state/bookings.json`. To use a different calendar, swap in one that
+  has the same two functions:
+
+  ```js
+  { async bookings(location, date) { /* → [{ start: "10:00", minutes: 60 }] */ },
+    async book({ location, service, minutes, date, start, name, phone }) { /* save it */ } }
+  ```
+
+- `src/main.js` connects to WhatsApp through [Baileys](https://github.com/WhiskeySockets/Baileys), the same way
+  WhatsApp Web does. It answers private chats only, one message at a time per chat, and shows "typing…" at a
+  human pace.
+
+Customers can send `0` to stop at any time. A half-finished booking resets after 30 minutes. After three answers
+it can't use, the bot hands the customer over to you.
+
+## Good to know
+
+- **This is not an official WhatsApp product.** Linking a bot to a normal WhatsApp account is against WhatsApp's
+  terms, and WhatsApp can ban numbers it thinks are spam. This bot keeps the risk low: it only replies to people who
+  message first, never in groups, and at a typing pace. The risk isn't zero, though. **Use it at your own risk.** If
+  you send marketing or contact people first, use the official WhatsApp Business API instead.
+- Customer names and numbers are saved on your own computer in `state/`. Look after them, and follow your
+  country's privacy law (such as POPIA in South Africa or GDPR in Europe).
+- Keep `auth/` private. Anyone with it can use your WhatsApp.
+
+## Roadmap
+
+Ideas are welcome, and so are pull requests:
+
+- [ ] Calendars: Google Calendar, Booksy, Fresha, Square, Cal.com
+- [ ] Choosing a staff member
+- [ ] Customers cancelling or moving their own booking
+- [ ] Reminders the day before
+- [ ] Messages in other languages
+- [ ] Docker image
+
+## Contributing
+
+```bash
+npm test   # runs the conversation tests, no WhatsApp needed
+```
+
+Open an issue before a big change. Keep the bot free to run: no paid APIs in the core.
+
+## License
+
+[MIT](LICENSE). If it saves you time, a ⭐ helps other small businesses find it.

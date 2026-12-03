@@ -1,0 +1,33 @@
+{
+  "name": "whatsapp-booking-bot",
+  "type": "module",
+  "description": "A free WhatsApp booking bot for salons, barbers and small businesses. Customers book from a numbered menu. No AI fees, no WhatsApp Business API.",
+  "scripts": {
+    "start": "node src/main.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^7.0.1"
+  },
+  "version": "0.1.0",
+  "license": "MIT",
+  "main": "src/flow.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "whatsapp",
+    "booking",
+    "appointments",
+    "salon",
+    "barber",
+    "bot",
+    "baileys",
+    "scheduling",
+    "small-business"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lawless-commits/whatsapp-booking-bot.git"
+  }
+}

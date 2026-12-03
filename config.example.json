@@ -1,0 +1,92 @@
+{
+  "business": "Example Hair Studio",
+  "location_word": "salon",
+  "time_zone": "Africa/Johannesburg",
+  "triggers": [
+    "book",
+    "booking",
+    "bookings",
+    "appointment",
+    "appt"
+  ],
+  "slot_minutes": 30,
+  "notice_minutes": 60,
+  "days_ahead": 14,
+  "locations": {
+    "city": {
+      "name": "City Centre",
+      "phone": "010 000 0000",
+      "hours": [
+        {
+          "days": [
+            "Tuesday",
+            "Wednesday",
+            "Thursday"
+          ],
+          "opens": "08:00",
+          "closes": "17:00"
+        },
+        {
+          "days": [
+            "Friday"
+          ],
+          "opens": "08:00",
+          "closes": "18:00"
+        },
+        {
+          "days": [
+            "Saturday"
+          ],
+          "opens": "08:00",
+          "closes": "14:00"
+        }
+      ],
+      "services": [
+        {
+          "name": "Cut and blow dry",
+          "minutes": 40,
+          "overlap": true
+        },
+        {
+          "name": "Blow dry",
+          "minutes": 40
+        },
+        {
+          "name": "Colour",
+          "minutes": 90
+        },
+        {
+          "name": "Gel nails",
+          "minutes": 60
+        }
+      ]
+    },
+    "north": {
+      "name": "Northside",
+      "hours": [
+        {
+          "days": [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday"
+          ],
+          "opens": "09:00",
+          "closes": "17:00"
+        }
+      ],
+      "services": [
+        {
+          "name": "Cut",
+          "minutes": 30,
+          "overlap": true
+        },
+        {
+          "name": "Beard trim",
+          "minutes": 20
+        }
+      ]
+    }
+  }
+}
