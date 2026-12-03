@@ -69,8 +69,8 @@ export function oneAtATime() {
   };
 }
 
-/** @returns {Promise<{state: object|null, replies: string[], owner?: string}>} */
-/** from = how the owner's notes name the customer; phone = their number for the booking ('' if hidden). */
+/** from = how the owner's notes name the customer; phone = their number for the booking ('' if hidden).
+ *  @returns {Promise<{state: object|null, replies: string[], owner?: string}>} */
 export async function handle({ state, text, from, phone = '', now, config, calendar }) {
   if (state && now - state.at > SESSION_MINUTES * 60e3) state = null; // an old half-finished booking starts over
   const keys = Object.keys(config.locations);
