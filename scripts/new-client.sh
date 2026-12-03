@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Sets up a folder for one business: config.json (from the example), auth/ for its WhatsApp link, state/ for its
-# bookings, and an env file for its numbers. Usage: scripts/new-client.sh <name>   (CLIENTS_DIR changes the parent)
+# bookings, and an env file for its numbers. Run it as the user the bot runs as, so the bot can read the folder:
+#   sudo -u bot scripts/new-client.sh <name>   (CLIENTS_DIR changes the parent, default /srv/booking-bot/clients)
 set -euo pipefail
 name=${1:-}
 if [[ ! $name =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
@@ -21,8 +22,9 @@ cat > "$dir/env" <<'ENV'
 WA_NUMBER=
 # Where booking notes go; leave empty for the business's own "message yourself" chat.
 OWNER_NUMBER=
-# While testing: only these numbers get answers. Empty it only when going live.
-ONLY_FROM=
+# Testing: only these numbers get answers. 0 answers nobody, so real customers are never answered by accident.
+# Replace 0 with your own number to test; delete this line to go live.
+ONLY_FROM=0
 ENV
 chmod 600 "$dir/env"
 cat <<NEXT

@@ -20,7 +20,9 @@ test('new-client.sh sets up a private folder per business', () => {
   assert.deepEqual(JSON.parse(readFileSync(join(dir, 'config.json'))), JSON.parse(readFileSync(join(repo, 'config.example.json'))));
   assert.equal(statSync(dir).mode & 0o777, 0o700, 'only the bot user can read it');
   assert.equal(statSync(join(dir, 'env')).mode & 0o777, 0o600);
-  assert.match(readFileSync(join(dir, 'env'), 'utf8'), /^WA_NUMBER=$/m);
+  const env = readFileSync(join(dir, 'env'), 'utf8');
+  assert.match(env, /^WA_NUMBER=$/m);
+  assert.match(env, /^ONLY_FROM=0$/m, 'a new business answers nobody until a test number is set');
   assert.notEqual(run('city-barber').status, 0, 'never overwrites an existing business');
   for (const bad of ['', 'City Barber', '../etc', '-x']) assert.notEqual(run(bad).status, 0, JSON.stringify(bad));
 });

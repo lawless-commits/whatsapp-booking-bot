@@ -100,9 +100,14 @@ Each business gets its own folder with its own settings, WhatsApp link and booki
 the bot. On a Linux server with systemd:
 
 ```bash
+# once per server: a "bot" user that owns the business folders, and the service
+sudo useradd --system --home /srv/booking-bot bot
+sudo mkdir -p /srv/booking-bot/clients && sudo chown bot: /srv/booking-bot/clients
 sudo cp deploy/booking-bot@.service /etc/systemd/system/ && sudo systemctl daemon-reload
-scripts/new-client.sh city-barber    # creates /srv/booking-bot/clients/city-barber/{config.json,env,auth,state}
-# edit its config.json and env (WA_NUMBER, and ONLY_FROM while testing), then:
+
+# per business (run as "bot", so the bot can read its private folder)
+sudo -u bot scripts/new-client.sh city-barber   # creates /srv/booking-bot/clients/city-barber/{config.json,env,auth,state}
+# edit its config.json, and in env set WA_NUMBER and put your own number in ONLY_FROM (it starts as 0: answers nobody), then:
 sudo systemctl enable --now booking-bot@city-barber
 journalctl -u booking-bot@city-barber -f   # the pairing code shows here the first time
 ```
@@ -111,8 +116,8 @@ The unit expects the app in `/srv/booking-bot/app` and a `bot` user. Or use Dock
 
 ```bash
 docker build -t booking-bot .
-docker run -d --restart=always -v /srv/booking-bot/clients/city-barber:/data \
-  --env-file /srv/booking-bot/clients/city-barber/env booking-bot
+docker run -d --restart=always --user "$(id -u bot):$(id -g bot)" \
+  -v /srv/booking-bot/clients/city-barber:/data --env-file /srv/booking-bot/clients/city-barber/env booking-bot
 ```
 
 ## Settings (`config.json`)
