@@ -11,6 +11,7 @@ import { handle, oneAtATime, checkConfig } from './flow.js';
 import { jsonCalendar, saveJson } from './calendar-json.js';
 import { toAnswer, digits } from './incoming.js';
 import { claimLock } from './lock.js';
+import { dueReminders } from './reminders.js';
 
 const config = JSON.parse(readFileSync(process.env.CONFIG ?? 'config.json', 'utf8'));
 const problems = checkConfig(config);
@@ -61,8 +62,9 @@ async function start() {
   }
 
   sock.ev.on('connection.update', ({ connection, lastDisconnect }) => {
-    if (connection === 'open') console.log('Connected to WhatsApp.');
+    if (connection === 'open') { live = sock; console.log('Connected to WhatsApp.'); }
     if (connection === 'close') {
+      live = undefined;
       const code = lastDisconnect?.error?.output?.statusCode;
       if (code === DisconnectReason.connectionReplaced) {
         // Another copy (or WhatsApp Web with this link) took over: reconnecting would just kick it off in turn, forever.
@@ -92,7 +94,7 @@ const queues = {};
 async function reply(sock, msg, { jid, text, phone, who }) {
   try {
     const r = await inTurn(async () => {
-      const r = await handle({ state: chats[jid] ?? null, text, from: who, phone, now: new Date(), config, calendar });
+      const r = await handle({ state: chats[jid] ?? null, text, from: who, phone, chat: jid, now: new Date(), config, calendar });
       if (r.state) chats[jid] = r.state; else delete chats[jid];
       saveJson(STATES, chats);
       return r;
@@ -109,6 +111,27 @@ async function reply(sock, msg, { jid, text, phone, who }) {
     console.error('Could not handle a message:', err);
   }
 }
+
+// Reminders: every minute, in the same queue as bookings so a reminder and a reply can't change a booking at once.
+let live; // the WhatsApp connection while it's open
+async function remind() {
+  if (!live) return;
+  const due = await inTurn(async () => {
+    const list = dueReminders(await calendar.list(), config, new Date());
+    // Marked sent before sending: a crash at the wrong moment can skip a reminder, but never send one twice.
+    for (const d of list) await calendar.update(d.booking.id, { reminders: [...(d.booking.reminders ?? []), ...d.hours] });
+    return list;
+  });
+  for (const d of due) {
+    try {
+      await send(live, d.booking.chat, d.text);
+      await pause(3000); // a few seconds apart, not a burst
+    } catch (err) {
+      console.error('Could not send a reminder:', err);
+    }
+  }
+}
+setInterval(() => remind().catch((err) => console.error('Reminder check failed:', err)), 60e3);
 
 start().catch((err) => {
   console.error(err.message);

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { understand } from './understand.js';
 
 // The booking conversation, with no AI: typed details are understood by plain rules (src/understand.js) and
@@ -14,7 +15,7 @@ const MAX_WRONG = 3;
 const toMin = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
 const toHHMM = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const dayName = (iso) => DAYS[new Date(`${iso}T12:00:00Z`).getUTCDay()];
-const label = (iso) => { const d = new Date(`${iso}T12:00:00Z`); return `${dayName(iso)} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`; };
+export const label = (iso) => { const d = new Date(`${iso}T12:00:00Z`); return `${dayName(iso)} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`; };
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const numbered = (items) => items.map((text, i) => `${i + 1}. ${text}`).join('\n');
 // The number a reply starts with, so "2 please" or "2, book me in" pick option 2. Not when it's a time or date typed
@@ -56,6 +57,11 @@ export function checkConfig(config) {
     const v = config[key];
     if (v !== undefined && !(Number.isInteger(v) && v >= (key === 'slot_minutes' || key === 'days_ahead' ? 1 : 0))) problems.push(`"${key}" must be a whole number${key === 'notice_minutes' ? '' : ' above 0'}`);
   }
+  if (config.reminder_hours !== undefined && !(Array.isArray(config.reminder_hours) && config.reminder_hours.every((h) => Number.isFinite(h) && h > 0))) {
+    problems.push('"reminder_hours" must be a list of hours before a visit, like [24, 2]');
+  }
+  const q = config.quiet_hours;
+  if (q !== undefined && !(time.test(q?.from) && time.test(q?.to))) problems.push('"quiet_hours" needs "from" and "to" times like "20:00" and "07:00"');
   const locations = Object.entries(config.locations ?? {});
   if (!locations.length) problems.push('"locations" is empty');
   const aliasesOk = (a) => a === undefined || (Array.isArray(a) && a.every((x) => typeof x === 'string' && x.trim()));
@@ -140,7 +146,7 @@ const inWindow = ([from, to]) => (t) => toMin(t) >= from && toMin(t) < to;
  *  Typed details ("blow dry Friday at 2") fill what they can through understand(); anything missing or unclear is
  *  asked as a numbered question, and anything filled from typing is confirmed before booking.
  *  @returns {Promise<{state: object|null, replies: string[], owner?: string}>} */
-export async function handle({ state, text, from, phone = '', now, config, calendar }) {
+export async function handle({ state, text, from, phone = '', chat = '', now, config, calendar }) {
   if (state && now - state.at > SESSION_MINUTES * 60e3) state = null; // an old half-finished booking starts over
   const keys = Object.keys(config.locations);
   const nameOf = (k) => config.locations[k].name;
@@ -249,7 +255,8 @@ export async function handle({ state, text, from, phone = '', now, config, calen
       if (!still.length) return done([`Sorry, ${label(s.day)} has just filled up. Message “book” to pick another day.`]);
       return ask({ ...s, time: undefined }, 'time', { times: still }, `Sorry, ${s.time} was just booked by someone else. Can you come at another time?\n${numbered(still)}`);
     }
-    await calendar.book({ location: s.location, service: service.name, minutes: service.minutes, date: s.day, start: s.time, name: s.name, phone });
+    await calendar.book({ id: randomUUID(), location: s.location, service: service.name, minutes: service.minutes, date: s.day, start: s.time,
+      name: s.name, phone, chat, bookedAt: +now, status: 'booked' });
     const where = keys.length > 1 ? ` ${loc.name}` : '';
     const change = loc.phone ? `To change or cancel, call ${loc.phone}.` : 'To change or cancel, just message us.';
     return done([`You’re booked! ✅\n\n${service.name} at ${config.business}${where}\n${label(s.day)} at ${s.time}\nName: ${s.name}\n\n${change}`],
@@ -258,6 +265,25 @@ export async function handle({ state, text, from, phone = '', now, config, calen
 
   const hi = `Hi! 👋 Let’s get you booked at ${config.business}.\n\n`;
   if (!state) {
+    // A reply to a reminder: "1" confirms, "2" cancels the next reminded booking from this chat. Anything else
+    // goes on as usual, so a "thanks!" after a reminder is still left for the owner.
+    if (chat && (isYes(text) || isNo(text))) {
+      // Only visits that haven't started: an earlier one today is over, even though it's "today".
+      const here = localNow(now, config.time_zone);
+      const nowKey = `${here.iso} ${toHHMM(here.min)}`;
+      const reminded = (await calendar.list())
+        .filter((b) => b.chat === chat && b.reminders?.length && b.status !== 'cancelled' && `${b.date} ${b.start}` > nowKey)
+        .sort((a, b) => `${a.date}${a.start}`.localeCompare(`${b.date}${b.start}`))[0];
+      if (reminded) {
+        if (isYes(text)) {
+          await calendar.update(reminded.id, { status: 'confirmed' });
+          return done(['Thanks, see you then! 😊']);
+        }
+        await calendar.update(reminded.id, { status: 'cancelled', cancelledAt: +now });
+        return done([`Your ${reminded.service} on ${label(reminded.date)} at ${reminded.start} is cancelled. Message us any time to book again.`],
+          `${reminded.name} (${from}) cancelled ${reminded.service} at ${config.locations[reminded.location]?.name ?? reminded.location}, ${label(reminded.date)} ${reminded.start}.`);
+      }
+    }
     const h = heard();
     // A booking starts with a trigger word, or with a service and when ("blow dry Friday morning"). A service alone
     // ("my nails broke lol") or a day alone ("see you Friday") is left for the owner.
