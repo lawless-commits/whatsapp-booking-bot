@@ -164,6 +164,18 @@ test('settings problems are found before the bot starts', () => {
   assert.match(problems, /location "north": every service needs a "name" and "minutes" above 0/);
 });
 
+test('settings that would break the bot silently are caught too', () => {
+  for (const triggers of [[], [''], ['book', '  '], 'book', null]) {
+    assert.match(checkConfig({ ...config, triggers }).join('\n'), /"triggers" needs a list of at least one word/, JSON.stringify(triggers));
+  }
+  const noDays = structuredClone(config);
+  delete noDays.locations.city.hours[0].days;
+  assert.match(checkConfig(noDays).join('\n'), /location "city": every hours entry needs "days"/);
+  const noZone = { ...config };
+  delete noZone.time_zone;
+  assert.match(checkConfig(noZone).join('\n'), /"time_zone" is missing/);
+});
+
 test('0 stops; wrong answers are repeated, then handed to the owner', async () => {
   assert.match((await chat(['book', '0'])).replies.at(-1), /nothing was booked/);
   const { replies, owner, state } = await chat(['book', 'hello', 'nine', '7']);

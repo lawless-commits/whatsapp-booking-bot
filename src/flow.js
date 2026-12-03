@@ -32,7 +32,13 @@ export function checkConfig(config) {
   const problems = [];
   const time = /^([01]\d|2[0-3]):[0-5]\d$/;
   if (!config.business) problems.push('"business" is missing');
-  try { new Intl.DateTimeFormat('en', { timeZone: config.time_zone }); } catch { problems.push(`"time_zone" ${JSON.stringify(config.time_zone)} isn't a time zone, e.g. "Africa/Johannesburg"`); }
+  // An empty list or an empty word would match every message, and the bot would answer every chat.
+  if (config.triggers !== undefined && !(Array.isArray(config.triggers) && config.triggers.length && config.triggers.every((t) => typeof t === 'string' && t.trim()))) {
+    problems.push('"triggers" needs a list of at least one word, like ["book"], and no empty ones');
+  }
+  // Without it the bot would use the computer's own zone: on a cloud server often UTC, hours off.
+  if (!config.time_zone) problems.push('"time_zone" is missing, e.g. "Africa/Johannesburg"');
+  else try { new Intl.DateTimeFormat('en', { timeZone: config.time_zone }); } catch { problems.push(`"time_zone" ${JSON.stringify(config.time_zone)} isn't a time zone, e.g. "Africa/Johannesburg"`); }
   for (const key of ['slot_minutes', 'notice_minutes', 'days_ahead']) {
     const v = config[key];
     if (v !== undefined && !(Number.isInteger(v) && v >= (key === 'slot_minutes' || key === 'days_ahead' ? 1 : 0))) problems.push(`"${key}" must be a whole number${key === 'notice_minutes' ? '' : ' above 0'}`);
@@ -43,6 +49,7 @@ export function checkConfig(config) {
     if (!loc.name) problems.push(`location "${key}" has no "name"`);
     if (!loc.hours?.length) problems.push(`location "${key}" has no "hours"`);
     for (const h of loc.hours ?? []) {
+      if (!h.days?.length) problems.push(`location "${key}": every hours entry needs "days"`);
       for (const d of h.days ?? []) if (!DAYS.includes(d)) problems.push(`location "${key}": "${d}" isn't a day; write it like "Tuesday"`);
       if (!time.test(h.opens) || !time.test(h.closes) || h.opens >= h.closes) problems.push(`location "${key}": opens "${h.opens}" and closes "${h.closes}" must be times like "08:00", opening first`);
     }
