@@ -204,6 +204,13 @@ test('0 stops; wrong answers are repeated, then handed to the owner', async () =
   assert.equal(state, null);
 });
 
+test('asking to book again partway through starts over, without a wrong answer', async () => {
+  const { replies, state } = await chat(['book', '1', 'Hi again, can I book a blow dry?']);
+  assert.match(replies.at(-1), /^Hi! 👋 Let’s get you booked/);
+  assert.equal(state.step, 'location');
+  assert.equal(state.wrong, 0);
+});
+
 test('a half-finished booking older than 30 minutes starts over', async () => {
   const calendar = jsonCalendar();
   const { state } = await handle({ state: null, text: 'book', from, now: NOW, config, calendar });

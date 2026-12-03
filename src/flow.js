@@ -112,6 +112,8 @@ export async function handle({ state, text, from, phone = '', now, config, calen
   const names = keys.map((k) => config.locations[k].name);
   // A whole word in any script: \b only knows a-z, so it would never match Cyrillic, Arabic, Greek…
   const trigger = new RegExp(`(?<![\\p{L}\\p{N}])(${(config.triggers ?? DEFAULT_TRIGGERS).map((t) => escapeRe(t.trim())).join('|')})(?![\\p{L}\\p{N}])`, 'iu');
+  // "Hi again, can I book…" partway through starts over; it's never a valid numbered answer or a name.
+  if (state && trigger.test(text)) state = null;
 
   const done = (replies, owner) => ({ state: null, replies, owner });
   const ask = (step, extra, replies) => ({ state: { ...state, ...extra, step, at: +now, wrong: 0 }, replies });
