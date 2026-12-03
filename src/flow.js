@@ -70,7 +70,8 @@ export function oneAtATime() {
 }
 
 /** @returns {Promise<{state: object|null, replies: string[], owner?: string}>} */
-export async function handle({ state, text, from, now, config, calendar }) {
+/** from = how the owner's notes name the customer; phone = their number for the booking ('' if hidden). */
+export async function handle({ state, text, from, phone = '', now, config, calendar }) {
   if (state && now - state.at > SESSION_MINUTES * 60e3) state = null; // an old half-finished booking starts over
   const keys = Object.keys(config.locations);
   const names = keys.map((k) => config.locations[k].name);
@@ -139,7 +140,7 @@ export async function handle({ state, text, from, now, config, calendar }) {
         if (!times.length) return done([`Sorry, ${label(state.day)} has just filled up. Message “book” to pick another day.`]);
         return ask('time', { times }, [`Sorry, ${state.time} was just booked by someone else. Can you come at another time?\n${numbered(times)}`]);
       }
-      await calendar.book({ location: state.location, service: service.name, minutes: service.minutes, date: state.day, start: state.time, name, phone: from });
+      await calendar.book({ location: state.location, service: service.name, minutes: service.minutes, date: state.day, start: state.time, name, phone });
       const where = keys.length > 1 ? ` ${location.name}` : '';
       const change = location.phone ? `To change or cancel, call ${location.phone}.` : 'To change or cancel, just message us.';
       return done([`You’re booked! ✅\n\n${service.name} at ${config.business}${where}\n${label(state.day)} at ${state.time}\nName: ${name}\n\n${change}`],

@@ -18,7 +18,7 @@ const from = '+27820000000';
 async function chat(messages, { calendar = jsonCalendar(), cfg = config, now = NOW } = {}) {
   let state = null; const replies = []; let owner;
   for (const text of messages) {
-    const r = await handle({ state, text, from, now, config: cfg, calendar });
+    const r = await handle({ state, text, from, phone: from, now, config: cfg, calendar });
     state = r.state; replies.push(...r.replies); owner = r.owner ?? owner;
   }
   return { replies, owner, state, calendar };
@@ -37,6 +37,17 @@ test('books a full appointment and tells the client and the owner', async () => 
   assert.equal(replies.at(-1), 'You’re booked! ✅\n\nBlow dry at Example Hair Studio City Centre\nFriday 4 Dec at 10:30\nName: Thandi M\n\nTo change or cancel, call 010 000 0000.');
   assert.match(owner, /New booking: Thandi M/);
   assert.deepEqual(calendar.all, [{ location: 'city', service: 'Blow dry', minutes: 40, date: '2026-12-04', start: '10:30', name: 'Thandi M', phone: from }]);
+});
+
+test('a hidden number: the note names the customer, the booking has no fake phone number', async () => {
+  const calendar = jsonCalendar();
+  let state = null; let r;
+  for (const text of ['book', '1', '2', '1', '1', 'Thandi M']) {
+    r = await handle({ state, text, from: 'Thandi (number hidden by WhatsApp)', phone: '', now: NOW, config, calendar });
+    state = r.state;
+  }
+  assert.match(r.owner, /New booking: Thandi M \(Thandi \(number hidden by WhatsApp\)\)/);
+  assert.equal(calendar.all[0].phone, '');
 });
 
 test('one location skips the location question', async () => {

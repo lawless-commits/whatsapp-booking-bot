@@ -48,19 +48,19 @@ async function start() {
     for (const msg of messages) {
       const incoming = toAnswer(msg, ONLY_FROM);
       if (!incoming) continue;
-      const { jid, text, phone } = incoming;
+      const { jid } = incoming;
 
       // Replies to one chat go out in order; the conversation step itself runs one at a time across all chats.
-      queues[jid] = (queues[jid] ?? Promise.resolve()).then(() => reply(sock, msg, jid, text, phone));
+      queues[jid] = (queues[jid] ?? Promise.resolve()).then(() => reply(sock, msg, incoming));
     }
   });
 }
 
 const queues = {};
-async function reply(sock, msg, jid, text, phone) {
+async function reply(sock, msg, { jid, text, phone, who }) {
   try {
     const r = await inTurn(async () => {
-      const r = await handle({ state: chats[jid] ?? null, text, from: phone ? `+${phone}` : 'a customer (number hidden by WhatsApp)', now: new Date(), config, calendar });
+      const r = await handle({ state: chats[jid] ?? null, text, from: who, phone, now: new Date(), config, calendar });
       if (r.state) chats[jid] = r.state; else delete chats[jid];
       saveJson(STATES, chats);
       return r;
