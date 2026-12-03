@@ -8,8 +8,8 @@ bookings on WhatsApp.
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Node 22+](https://img.shields.io/badge/node-22%2B-brightgreen.svg)
 
-- 💸 **No AI fees and no per-message costs.** Customers pick from numbered options, so it never misreads anyone and
-  never costs a cent to run.
+- 💸 **No AI fees and no per-message costs.** Customers type what they want or pick from numbered options. Plain
+  rules understand them, anything unclear is asked, and it never costs a cent to run.
 - 📱 **Works with your normal WhatsApp.** It links like WhatsApp Web. You don't need the WhatsApp Business API,
   Meta approval or a new number.
 - 🗓️ **Never double-books.** Taken times aren't offered, and the time is checked again just before booking.
@@ -17,6 +17,11 @@ bookings on WhatsApp.
 - 🔔 **You stay in the loop.** Every booking, and every customer who gets stuck, lands in your own chat.
 - 🙋 **Leaves your other chats alone.** Only messages about booking start it. Friends, questions and complaints are
   left for you. When you reply to someone yourself, the bot stays out of that chat for two hours.
+
+Customers can also just type what they want, in English or Afrikaans: *"blow dry Friday morning at City Centre"*,
+*"kan ek 'n blow dry kry vir Saterdag 10:00"*. The bot fills in what it understood, asks only what's missing, and
+always shows the details to confirm before booking. Anything unclear ("next Tuesday": this one or the one after?)
+becomes a numbered question. It never guesses, and there's still no AI and no per-message cost.
 
 ## What your customers see
 
@@ -141,7 +146,7 @@ docker run -d --restart=always --user "$(id -u bot):$(id -g bot)" \
         { "days": ["Saturday"], "opens": "08:00", "closes": "14:00" }
       ],
       "services": [
-        { "name": "Cut and blow dry", "minutes": 40, "overlap": true },
+        { "name": "Cut and blow dry", "minutes": 40, "overlap": true, "aliases": ["haircut", "cut"] },
         { "name": "Colour", "minutes": 90 }
       ]
     }
@@ -154,6 +159,9 @@ For a lunch break, list a day twice: `{ "days": ["Saturday"], "opens": "08:00", 
 
 The bot checks these settings when it starts and stops with a clear list of anything wrong, for example
 `"tuesday" isn't a day; write it like "Tuesday"`.
+
+`"aliases"` (on a location or a service) are other words customers use for it, like `["color", "dye"]` for
+Colour or `["town"]` for City Centre. Small typos are understood without them.
 
 `"overlap": true` lets a service be booked even when another booking is already at that time. This is useful for
 quick services that a free stylist can fit in, such as cuts. Everything else waits for a free slot.
@@ -170,6 +178,9 @@ quick services that a free stylist can fit in, such as cuts. Everything else wai
     async book({ location, service, minutes, date, start, name, phone }) { /* save it */ } }
   ```
 
+- `src/understand.js` reads typed details (service, location, day, time, name) with plain rules: names, aliases,
+  small typos, "tomorrow", "next Friday", "5 Dec", "2pm", "after 2", "morning", and Afrikaans words. It only
+  fills what it's sure of; ties and gaps go back to the menu.
 - `src/incoming.js` decides which messages to answer: private text chats only, never groups, status updates or
   your own messages.
 - `src/lock.js` stops a second copy running on the same `STATE_DIR`.

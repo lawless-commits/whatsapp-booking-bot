@@ -183,6 +183,23 @@ test('settings problems are found before the bot starts', () => {
   assert.match(problems, /location "north": every service needs a "name" and "minutes" above 0/);
 });
 
+test('aliases must be lists of words', () => {
+  const bad = structuredClone(config);
+  bad.locations.city.aliases = 'town';
+  bad.locations.city.services[0].aliases = ['cut', ''];
+  const problems = checkConfig(bad).join('\n');
+  assert.match(problems, /location "city": "aliases" must be a list of words/);
+  assert.match(problems, /"aliases" of "Cut and blow dry" must be a list of words/);
+});
+
+test('one typed message never books on its own, whatever it says', async () => {
+  for (const text of ['blow dry at city centre tomorrow at 10:30 my name is Thandi', 'book gel nails city centre saturday 9am name is Ann',
+    'cut and blow dry today 2pm at city, my name is Lee', 'book', 'haircut friday']) {
+    const { calendar } = await chat([text]);
+    assert.equal(calendar.all.length, 0, text);
+  }
+});
+
 test('settings that would break the bot silently are caught too', () => {
   for (const triggers of [[], [''], ['book', '  '], 'book', null]) {
     assert.match(checkConfig({ ...config, triggers }).join('\n'), /"triggers" needs a list of at least one word/, JSON.stringify(triggers));
@@ -225,16 +242,20 @@ test('answers with words after the number count: "2 please", "2, book me in"', a
   assert.equal(state.wrong, 1, 'a word alone is still not an answer');
 });
 
-test('a time or date typed out is never read as an option number', async () => {
-  // "10:30" would be option 10 (15:00), and "4 Dec" option 4 (Wednesday 9 Dec): both must be asked again instead.
+test('a time or date typed out is used as said, never read as an option number', async () => {
+  // Option 10 at this time question is 15:00 and option 4 at the day question is Wednesday 9 Dec: typed times and
+  // dates must never land there.
   const atTime = ['book', '1', '2', '1']; const atDay = ['book', '1', '2'];
-  for (const [steps, typed] of [[atTime, '10:30'], [atTime, '2pm'], [atTime, '2 pm'], [atTime, '2 a.m.'], [atTime, "2 o'clock"],
-    [atTime, '12 noon'], [atTime, '2 in the afternoon'], [atTime, '5 this evening'],
-    [atDay, '4 Dec'], [atDay, '4 december'], [atDay, '5th'], [atDay, '8 Tuesday'], [atDay, '3 tomorrow morning'], [atDay, '2 next week']]) {
+  for (const [steps, typed, field, want] of [
+    [atTime, '10:30', 'time', '10:30'], [atTime, '2pm', 'time', '14:00'], [atTime, '2 pm', 'time', '14:00'],
+    [atTime, '12 noon', 'time', '12:00'], [atTime, '2 in the afternoon', 'time', '14:00'], [atTime, '5 this evening', 'time', '17:00'],
+    [atTime, "2 o'clock", 'time', '14:00'], [atTime, '2 a.m.', 'time', undefined], [atDay, '4 Dec', 'day', '2026-12-04'],
+    [atDay, '4 december', 'day', '2026-12-04'], [atDay, '5th', 'day', '2026-12-05'], [atDay, '8 Tuesday', 'day', '2026-12-08'],
+    [atDay, '3 tomorrow morning', 'day', '2026-12-05'], [atDay, '2 next week', 'day', undefined]]) {
     const { replies, state, calendar } = await chat([...steps, typed]);
-    assert.match(replies.at(-1), /^Please reply with a number/, typed);
-    assert.equal(state.wrong, 1);
-    assert.equal(calendar.all.length, 0);
+    assert.equal(state[field], want, typed);
+    if (want === undefined) assert.match(replies.at(-1), /^Please reply with a number/, typed);
+    assert.equal(calendar.all.length, 0, 'nothing booked without the name and a check');
   }
 });
 
@@ -243,6 +264,103 @@ test('ordinary words after the number are fine, even ones starting like a month 
     const { state } = await chat(['book', '1', reply]);
     assert.equal(state.step, 'day', reply);
   }
+});
+
+test('a typed request fills what it can and is checked before booking', async () => {
+  const { replies, state, calendar } = await chat(['Hi, can I book a blow dry at city centre tomorrow at 10:30? My name is Thandi']);
+  assert.equal(replies[0], 'Hi! 👋 Let’s get you booked at Example Hair Studio.\n\nCity Centre. Blow dry. Saturday 5 Dec. 10:30. Please check:\nBlow dry at Example Hair Studio City Centre\nSaturday 5 Dec at 10:30\nName: Thandi\n\nReply 1 to book or 2 to start again.');
+  assert.equal(state.step, 'confirm');
+  assert.equal(calendar.all.length, 0, 'not booked before the customer confirms');
+  const yes = await handle({ state, text: 'yes book it', from, phone: from, now: NOW, config, calendar });
+  assert.match(yes.replies[0], /^You’re booked! ✅\n\nBlow dry at Example Hair Studio City Centre\nSaturday 5 Dec at 10:30/);
+  assert.deepEqual(calendar.all.map((b) => [b.date, b.start, b.name]), [['2026-12-05', '10:30', 'Thandi']]);
+});
+
+test('a service and a day start a booking without the word "book"; only the missing questions are asked', async () => {
+  const { replies, state } = await chat(['blow dry friday morning at city centre']);
+  // Friday 4 Dec from 10:30 (an hour's notice), morning only.
+  assert.equal(replies[0], 'Hi! 👋 Let’s get you booked at Example Hair Studio.\n\nCity Centre. Blow dry. Friday 4 Dec. What time?\n1. 10:30\n2. 11:00\n3. 11:30');
+  assert.equal(state.step, 'time');
+});
+
+test('chat that only mentions a service or a day is left alone', async () => {
+  for (const text of ['my nails broke lol', 'see you friday', 'colour is gorgeous!']) {
+    assert.deepEqual((await chat([text])).replies, [], text);
+  }
+});
+
+test('"next Tuesday" is asked about, never guessed', async () => {
+  const { replies, state } = await chat(['book a blow dry next tuesday at city centre']);
+  assert.equal(state.step, 'day');
+  assert.deepEqual(state.days, ['2026-12-08', '2026-12-15']);
+  assert.match(replies[0], /Which day\?\n1\. Tuesday 8 Dec\n2\. Tuesday 15 Dec$/);
+});
+
+test('a taken time is never moved without asking: the nearest free times are offered', async () => {
+  const calendar = jsonCalendar();
+  await calendar.book({ location: 'city', service: 'Gel nails', minutes: 60, date: '2026-12-05', start: '10:00' });
+  const { replies, state } = await chat(['blow dry at city centre on saturday at 10:00'], { calendar });
+  assert.equal(state.step, 'time');
+  assert.match(replies[0], /Sorry, 10:00 isn’t free\. The nearest times are:\n1\. 08:00\n2\. 08:30\n3\. 09:00\n4\. 11:00\n5\. 11:30\n6\. 12:00$/);
+  assert.equal(calendar.all.length, 1, 'nothing booked');
+});
+
+test('a service the location does not offer is said, and the list is asked', async () => {
+  const { replies, state } = await chat(['book gel nails at northside tomorrow']);
+  assert.match(replies[0], /Northside\. Sorry, Northside doesn’t offer Gel nails\. What would you like\?\n1\. Cut\n2\. Beard trim/);
+  assert.equal(state.step, 'service');
+});
+
+test('two services that fit equally are asked about', async () => {
+  const two = structuredClone(config);
+  two.locations.city.services[2].aliases.push('nails'); // "nails" now fits Colour and Gel nails
+  const { replies, state } = await chat(['book nails at city centre tomorrow'], { cfg: two });
+  assert.deepEqual(state.choices, [2, 3]);
+  assert.match(replies[0], /What would you like\?\n1\. Colour\n2\. Gel nails/);
+});
+
+test('a change request at the check is not a yes', async () => {
+  const { replies, state, calendar } = await chat(['blow dry at city centre tomorrow at 10:30 my name is Thandi', 'ok but can we make it 11:30 instead?']);
+  assert.equal(calendar.all.length, 0, 'nothing booked');
+  assert.equal(state.step, 'confirm');
+  assert.equal(replies.at(-1), 'Please reply 1 to book or 2 to start again.');
+  for (const no of ['yes but at 11:30', 'ok, can it be later?', '1 or 2?']) {
+    const r = await handle({ state, text: no, from, phone: from, now: NOW, config, calendar });
+    assert.equal(calendar.all.length, 0, no);
+    assert.equal(r.state?.step, 'confirm', no);
+  }
+});
+
+test('a very long reply at the check is answered at once', async () => {
+  const { state, calendar } = await chat(['blow dry at city centre tomorrow at 10:30 my name is Thandi']);
+  const start = Date.now();
+  const r = await handle({ state, text: `${'ok '.repeat(1000)}but`, from, phone: from, now: NOW, config, calendar });
+  assert.ok(Date.now() - start < 200, `took ${Date.now() - start} ms`);
+  assert.equal(r.state.step, 'confirm');
+  const yes = await handle({ state, text: 'Yes, book it please!', from, phone: from, now: NOW, config, calendar });
+  assert.match(yes.replies[0], /^You’re booked!/);
+});
+
+test('a newer typed detail wins over an older one', async () => {
+  const { state } = await chat(['blow dry at 10 at city centre', 'saturday at 11']);
+  assert.equal(state.day, '2026-12-05');
+  assert.equal(state.time, '11:00');
+});
+
+test('2 at the check starts again from the beginning', async () => {
+  const { replies, state } = await chat(['blow dry at city centre tomorrow at 10:30 my name is Thandi', '2']);
+  assert.match(replies.at(-1), /^No problem, let’s start again\.\n\nWhich salon\?/);
+  assert.equal(state.step, 'location');
+  assert.equal(state.typed, undefined);
+});
+
+test('typed answers at a step also fill the later questions', async () => {
+  // At "What would you like?": "blow dry saturday at 11am" picks the service, the day and the time at once.
+  const { replies, state } = await chat(['book', '1', 'blow dry saturday at 11am']);
+  assert.equal(state.step, 'name');
+  assert.equal(state.day, '2026-12-05');
+  assert.equal(state.time, '11:00');
+  assert.match(replies.at(-1), /^Blow dry\. Saturday 5 Dec\. 11:00\. Last step/);
 });
 
 test('a half-finished booking older than 30 minutes starts over', async () => {
