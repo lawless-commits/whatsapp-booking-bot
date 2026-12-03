@@ -1,0 +1,27 @@
+# One booking bot per business: booking-bot@<name> reads /srv/booking-bot/clients/<name>/.
+# Install: sudo cp deploy/booking-bot@.service /etc/systemd/system/ && sudo systemctl daemon-reload
+[Unit]
+Description=WhatsApp booking bot (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=bot
+WorkingDirectory=/srv/booking-bot/app
+Environment=CONFIG=/srv/booking-bot/clients/%i/config.json
+Environment=AUTH_DIR=/srv/booking-bot/clients/%i/auth
+Environment=STATE_DIR=/srv/booking-bot/clients/%i/state
+EnvironmentFile=/srv/booking-bot/clients/%i/env
+# Node must be installed system-wide (NodeSource or the distro package): ProtectHome hides per-user installs like nvm.
+ExecStart=/usr/bin/node src/main.js
+Restart=always
+RestartSec=5
+# The bot only needs its own client folder: everything else is read-only to it.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/srv/booking-bot/clients/%i
+
+[Install]
+WantedBy=multi-user.target
