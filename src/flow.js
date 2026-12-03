@@ -59,25 +59,28 @@ export function checkConfig(config) {
   return problems;
 }
 
-const hoursOn = (location, iso) => location.hours.find((h) => h.days.includes(dayName(iso)));
+// Every opening block for that day: a day can be split, e.g. 08:00-12:00 and 13:00-17:00 around lunch.
+const hoursOn = (location, iso) => location.hours.filter((h) => h.days.includes(dayName(iso)));
 
 /** Start times on a day: every slot_minutes while the service fits before closing, with notice_minutes' notice,
  *  and free unless the service is allowed to overlap other bookings. */
 export async function freeTimes(config, calendar, locationKey, service, iso, now) {
   const location = config.locations[locationKey];
-  const h = hoursOn(location, iso);
-  if (!h) return [];
+  const blocks = hoursOn(location, iso);
+  if (!blocks.length) return [];
   const today = localNow(now, config.time_zone);
   if (iso < today.iso) return [];
   const earliest = iso === today.iso ? today.min + (config.notice_minutes ?? 60) : 0;
   const booked = service.overlap ? [] : await calendar.bookings(locationKey, iso);
-  const times = [];
-  for (let t = toMin(h.opens); t + service.minutes <= toMin(h.closes); t += config.slot_minutes ?? 30) {
-    if (t < earliest) continue;
-    const clash = booked.some((b) => t < toMin(b.start) + b.minutes && toMin(b.start) < t + service.minutes);
-    if (!clash) times.push(toHHMM(t));
+  const times = new Set();
+  for (const h of blocks) {
+    for (let t = toMin(h.opens); t + service.minutes <= toMin(h.closes); t += config.slot_minutes ?? 30) {
+      if (t < earliest) continue;
+      const clash = booked.some((b) => t < toMin(b.start) + b.minutes && toMin(b.start) < t + service.minutes);
+      if (!clash) times.add(toHHMM(t));
+    }
   }
-  return times;
+  return [...times].sort();
 }
 
 async function openDays(config, calendar, locationKey, service, now) {
@@ -108,7 +111,7 @@ export async function handle({ state, text, from, phone = '', now, config, calen
   const keys = Object.keys(config.locations);
   const names = keys.map((k) => config.locations[k].name);
   // A whole word in any script: \b only knows a-z, so it would never match Cyrillic, Arabic, Greek…
-  const trigger = new RegExp(`(?<![\\p{L}\\p{N}])(${(config.triggers ?? DEFAULT_TRIGGERS).map(escapeRe).join('|')})(?![\\p{L}\\p{N}])`, 'iu');
+  const trigger = new RegExp(`(?<![\\p{L}\\p{N}])(${(config.triggers ?? DEFAULT_TRIGGERS).map((t) => escapeRe(t.trim())).join('|')})(?![\\p{L}\\p{N}])`, 'iu');
 
   const done = (replies, owner) => ({ state: null, replies, owner });
   const ask = (step, extra, replies) => ({ state: { ...state, ...extra, step, at: +now, wrong: 0 }, replies });

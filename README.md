@@ -119,6 +119,9 @@ When you're happy, start it without `ONLY_FROM`. To keep it running after restar
 }
 ```
 
+For a lunch break, list a day twice: `{ "days": ["Saturday"], "opens": "08:00", "closes": "12:00" }` and
+`{ "days": ["Saturday"], "opens": "13:00", "closes": "17:00" }`.
+
 The bot checks these settings when it starts and stops with a clear list of anything wrong, for example
 `"tuesday" isn't a day; write it like "Tuesday"`.
 
