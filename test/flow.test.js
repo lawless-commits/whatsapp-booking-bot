@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { handle, freeTimes } from '../src/flow.js';
+import { mkdtempSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { handle, freeTimes, oneAtATime } from '../src/flow.js';
 import { jsonCalendar } from '../src/calendar-json.js';
 
 const config = JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url)));
@@ -76,6 +79,32 @@ test('if someone takes the time while choosing, asks for another time', async ()
   assert.match(r.replies[0], /10:30 was just booked by someone else. Can you come at another time\?/);
   assert.equal(r.state.step, 'time');
   assert.equal(calendar.all.length, 1, 'nothing double-booked');
+});
+
+test('two customers finishing at the same moment never get the same time', async () => {
+  // A slow calendar, like a real booking API: each call takes a few milliseconds.
+  const store = jsonCalendar();
+  const slow = (fn) => async (...a) => { await new Promise((r) => setTimeout(r, 5)); return fn(...a); };
+  const calendar = { all: store.all, bookings: slow(store.bookings), book: slow(store.book) };
+  const atName = async () => {
+    let state = null;
+    for (const text of ['book', '1', '2', '1', '1']) state = (await handle({ state, text, from, now: NOW, config, calendar })).state;
+    return state;
+  };
+  const [a, b] = await Promise.all([atName(), atName()]);
+  const inTurn = oneAtATime();
+  const results = await Promise.all([a, b].map((state, i) =>
+    inTurn(() => handle({ state, text: `Client ${i}`, from, now: NOW, config, calendar }))));
+  assert.equal(store.all.length, 1, 'only one booking at 10:30');
+  assert.equal(results.filter((r) => /You’re booked/.test(r.replies[0])).length, 1);
+  assert.match(results.find((r) => !/You’re booked/.test(r.replies[0])).replies[0], /was just booked by someone else/);
+});
+
+test('bookings are saved all-or-nothing and load again', async () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'wbb-')), 'bookings.json');
+  await jsonCalendar(file).book({ location: 'city', service: 'Cut', minutes: 30, date: '2026-12-05', start: '09:00' });
+  assert.ok(!existsSync(`${file}.tmp`), 'no temporary file left behind');
+  assert.equal((await jsonCalendar(file).bookings('city', '2026-12-05')).length, 1);
 });
 
 test('0 stops; wrong answers are repeated, then handed to the owner', async () => {

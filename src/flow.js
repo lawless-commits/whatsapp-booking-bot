@@ -58,6 +58,17 @@ async function openDays(config, calendar, locationKey, service, now) {
   return days;
 }
 
+/** Runs the functions it's given one after another. Share one across all chats: otherwise two customers taking the
+ *  last step together can both pass the "still free?" check before either booking is saved. */
+export function oneAtATime() {
+  let last = Promise.resolve();
+  return (fn) => {
+    const run = last.then(fn);
+    last = run.catch(() => {});
+    return run;
+  };
+}
+
 /** @returns {Promise<{state: object|null, replies: string[], owner?: string}>} */
 export async function handle({ state, text, from, now, config, calendar }) {
   if (state && now - state.at > SESSION_MINUTES * 60e3) state = null; // an old half-finished booking starts over

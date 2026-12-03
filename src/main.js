@@ -4,9 +4,9 @@
 // ONLY_FROM = comma-separated numbers the bot may answer (for testing, so real customers are left alone);
 // CONFIG = settings file (default config.json).
 import makeWASocket, { DisconnectReason, useMultiFileAuthState } from '@whiskeysockets/baileys';
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
-import { handle } from './flow.js';
-import { jsonCalendar } from './calendar-json.js';
+import { readFileSync, existsSync, mkdirSync } from 'node:fs';
+import { handle, oneAtATime } from './flow.js';
+import { jsonCalendar, saveJson } from './calendar-json.js';
 
 const config = JSON.parse(readFileSync(process.env.CONFIG ?? 'config.json', 'utf8'));
 const digits = (s) => (s ?? '').replace(/\D/g, '');
@@ -18,7 +18,7 @@ mkdirSync('state', { recursive: true });
 const calendar = jsonCalendar('state/bookings.json');
 const STATES = 'state/chats.json';
 const chats = existsSync(STATES) ? JSON.parse(readFileSync(STATES, 'utf8')) : {};
-const save = () => writeFileSync(STATES, JSON.stringify(chats));
+const inTurn = oneAtATime();
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function start() {
@@ -53,7 +53,7 @@ async function start() {
       const phone = digits(msg.key.senderPn ?? msg.key.remoteJidAlt ?? jid);
       if (ONLY_FROM.length && !ONLY_FROM.includes(phone)) continue;
 
-      // One message at a time per chat, so two quick messages can't both answer the same question.
+      // Replies to one chat go out in order; the conversation step itself runs one at a time across all chats.
       queues[jid] = (queues[jid] ?? Promise.resolve()).then(() => reply(sock, msg, jid, text, phone));
     }
   });
@@ -62,9 +62,12 @@ async function start() {
 const queues = {};
 async function reply(sock, msg, jid, text, phone) {
   try {
-    const r = await handle({ state: chats[jid] ?? null, text, from: `+${phone}`, now: new Date(), config, calendar });
-    if (r.state) chats[jid] = r.state; else delete chats[jid];
-    save();
+    const r = await inTurn(async () => {
+      const r = await handle({ state: chats[jid] ?? null, text, from: `+${phone}`, now: new Date(), config, calendar });
+      if (r.state) chats[jid] = r.state; else delete chats[jid];
+      saveJson(STATES, chats);
+      return r;
+    });
     for (const line of r.replies) {
       // Reply at a person's pace, with "typing…", so it reads like the salon and not a spam bot.
       await sock.readMessages([msg.key]);

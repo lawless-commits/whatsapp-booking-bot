@@ -1,6 +1,12 @@
 // The simplest calendar: bookings kept in a JSON file. Any other calendar (Booksy, Google Calendar, Fresha, …)
 // only needs these two calls to plug in.
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs';
+
+/** Saves JSON all-or-nothing: a power cut mid-save leaves the old file, never a half-written one. */
+export function saveJson(file, data) {
+  writeFileSync(`${file}.tmp`, JSON.stringify(data, null, 1));
+  renameSync(`${file}.tmp`, file);
+}
 
 /** @param {string} [file] where bookings are saved; omit to keep them in memory (tests). */
 export function jsonCalendar(file) {
@@ -14,7 +20,7 @@ export function jsonCalendar(file) {
     /** Saves a booking: { location, service, minutes, date, start, name, phone } */
     async book(booking) {
       all.push(booking);
-      if (file) writeFileSync(file, JSON.stringify(all, null, 1));
+      if (file) saveJson(file, all);
       return booking;
     },
   };
