@@ -94,3 +94,23 @@ test('starting again during a change stays a change, so two bookings never exist
   assert.equal(state.replacing, 'b1');
   assert.deepEqual(calendar.all.map((b) => b.status), ['booked']);
 });
+
+test('"change" in a request for a new booking starts the booking, not a change', async () => {
+  for (const text of ['Hi, I would like to book a colour, I want to change my look', 'can I book a cut, need a change']) {
+    const { replies, owner } = await chat([text], { bookings: [], from: THEIRS });
+    assert.match(replies[0], /^Hi! 👋 Let’s get you booked/, text);
+    assert.equal(owner, undefined, text);
+  }
+  assert.deepEqual((await chat(['time for a change!'], { bookings: [], from: THEIRS })).replies, [], 'chat about style is left alone');
+  // Still a change when it's about the booking.
+  for (const text of ['change', 'can I change the time?', 'move my appointment please']) {
+    assert.match((await chat([text])).replies[0], /^Let’s find a new time/, text);
+  }
+});
+
+test('0 at "Which booking?" says nothing was changed', async () => {
+  const two = [booking(), booking({ id: 'b2', service: 'Gel nails', minutes: 60, date: '2026-12-08', start: '09:00' })];
+  const { replies, calendar } = await chat(['cancel', '0'], { bookings: two });
+  assert.equal(replies.at(-1), 'No problem, nothing was changed.');
+  assert.deepEqual(calendar.all.map((b) => b.status), ['booked', 'booked']);
+});

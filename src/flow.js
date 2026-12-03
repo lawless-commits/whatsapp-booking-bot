@@ -149,7 +149,8 @@ const onlyWords = (set) => (text) => {
 const isYes = onlyWords(YES_WORDS);
 const isNo = onlyWords(NO_WORDS);
 const CANCEL_WORDS = /\b(cancel|cancellation|kanselleer)\b/i;
-const MOVE_WORDS = /\b(change|reschedule|move|verander|skuif)\b/i;
+// "change" alone or about a booking ("change my booking", "change the time"), never "change my look": salons hear that a lot.
+const MOVE_WORDS = /\b(reschedule|verander|skuif)\b|\b(change|move)\s+(?:my\s+|the\s+|our\s+)?(booking|appointment|appt|time|date|day)\b|^\s*(change|move)\s*[.!?]*\s*$/i;
 const inWindow = ([from, to]) => (t) => toMin(t) >= from && toMin(t) < to;
 
 /** from = how the owner's notes name the customer; phone = their number for the booking ('' if hidden).
@@ -336,7 +337,7 @@ export async function handle({ state, text, from, phone = '', chat = '', now, co
     if (!trigger.test(text) && !(h.service && when)) return { state: null, replies: [] };
     return proceed(merge({}, h), hi);
   }
-  if (CANCEL.test(text)) return done(['No problem, nothing was booked. Message us any time to book.']);
+  if (CANCEL.test(text)) return done([state.step === 'manage' ? 'No problem, nothing was changed.' : 'No problem, nothing was booked. Message us any time to book.']);
 
   // The answer to the question asked: a number from the list, or the same thing typed out.
   switch (state.step) {
