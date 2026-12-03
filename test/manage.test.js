@@ -114,3 +114,11 @@ test('0 at "Which booking?" says nothing was changed', async () => {
   assert.equal(replies.at(-1), 'No problem, nothing was changed.');
   assert.deepEqual(calendar.all.map((b) => b.status), ['booked', 'booked']);
 });
+
+test('a huge message is checked for cancel/change quickly (every chat waits while it runs)', async () => {
+  for (const text of ['change' + ' '.repeat(60000) + 'x', 'change' + ' '.repeat(60000) + 'my x']) {
+    const start = Date.now();
+    await chat([text], { from: THEIRS });
+    assert.ok(Date.now() - start < 500, `took ${Date.now() - start} ms`);
+  }
+});

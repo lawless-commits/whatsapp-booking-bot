@@ -319,8 +319,10 @@ export async function handle({ state, text, from, phone = '', chat = '', now, co
     }
     // "cancel" or "change": this chat's own upcoming bookings only. Short messages, or ones about a booking or a
     // service, so "I have to cancel our lunch on Friday" is left for the owner.
-    const wantsChange = MOVE_WORDS.test(text);
-    if (chat && (wantsChange || CANCEL_WORDS.test(text)) && (trigger.test(text) || heard().service || text.trim().split(/\s+/).length <= 5)) {
+    // shortcut: reads the first 1,000 characters, like understand(): MOVE_WORDS took 13 s on "change" + 60,000 spaces.
+    const head = text.slice(0, 1000);
+    const wantsChange = MOVE_WORDS.test(head);
+    if (chat && (wantsChange || CANCEL_WORDS.test(head)) && (trigger.test(head) || heard().service || head.trim().split(/\s+/).length <= 5)) {
       const mine = await upcoming();
       if (!mine.length) {
         return done([`I couldn’t find a booking from this chat. Someone from ${config.business} will help you.`],
