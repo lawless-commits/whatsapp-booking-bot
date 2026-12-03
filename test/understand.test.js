@@ -75,6 +75,11 @@ const CASES = [
   ['see you then', {}],
   ['2', {}],
   ['can I have more volume', {}], // "more" is English here, not Afrikaans "môre"
+  ['1/2 head colour please', { service: ['Colour'] }], // a salon fraction, not 1 Feb
+  ['3/4 leg', {}],
+  ['is the sun out?', {}], // not Sunday
+  ["c'mon, tomorrow then", { date: '2026-12-05' }], // not Monday
+  ['sat in traffic, sorry', {}],
 ];
 
 for (const [text, expected] of CASES) {

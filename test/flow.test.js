@@ -319,6 +319,24 @@ test('two services that fit equally are asked about', async () => {
   assert.match(replies[0], /What would you like\?\n1\. Colour\n2\. Gel nails/);
 });
 
+test('a change request at the check is not a yes', async () => {
+  const { replies, state, calendar } = await chat(['blow dry at city centre tomorrow at 10:30 my name is Thandi', 'ok but can we make it 11:30 instead?']);
+  assert.equal(calendar.all.length, 0, 'nothing booked');
+  assert.equal(state.step, 'confirm');
+  assert.equal(replies.at(-1), 'Please reply 1 to book or 2 to start again.');
+  for (const no of ['yes but at 11:30', 'ok, can it be later?', '1 or 2?']) {
+    const r = await handle({ state, text: no, from, phone: from, now: NOW, config, calendar });
+    assert.equal(calendar.all.length, 0, no);
+    assert.equal(r.state?.step, 'confirm', no);
+  }
+});
+
+test('a newer typed detail wins over an older one', async () => {
+  const { state } = await chat(['blow dry at 10 at city centre', 'saturday at 11']);
+  assert.equal(state.day, '2026-12-05');
+  assert.equal(state.time, '11:00');
+});
+
 test('2 at the check starts again from the beginning', async () => {
   const { replies, state } = await chat(['blow dry at city centre tomorrow at 10:30 my name is Thandi', '2']);
   assert.match(replies.at(-1), /^No problem, let’s start again\.\n\nWhich salon\?/);

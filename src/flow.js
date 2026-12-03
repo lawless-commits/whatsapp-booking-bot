@@ -123,8 +123,10 @@ export function oneAtATime() {
 }
 
 const HINT = '\n\nReply with a number (0 to stop at any time).';
-const YES = /^\s*(1|yes|yep|ja|yebo|confirm|ok|okay|book it)\b/i;
-const NO = /^\s*(2|no|nope|nee|change|start again)\b/i;
+// Only yes-words (one or several: "yes book it please") or only no-words. "ok but can we make it 11:30?" has other
+// words, so it's a change request, not a yes, and is asked again.
+const YES = /^(\s*(1|yes|yep|ja|yebo|confirm|ok|okay|please|asseblief|book it)[\s,.!]*)+$/i;
+const NO = /^(\s*(2|no|nope|nee|change|start again)[\s,.!]*)+$/i;
 const inWindow = ([from, to]) => (t) => toMin(t) >= from && toMin(t) < to;
 
 /** from = how the owner's notes name the customer; phone = their number for the booking ('' if hidden).
@@ -155,7 +157,8 @@ export async function handle({ state, text, from, phone = '', now, config, calen
   // Typed details join the wish list; whatever is still unknown is filled from it later.
   const merge = (s, h) => {
     const got = Object.fromEntries(Object.entries(h ?? {}).filter(([, v]) => v !== undefined));
-    return Object.keys(got).length ? { ...s, wish: { ...got, ...s.wish }, typed: true } : s;
+    // The newest detail wins: "saturday at 11" after "at 10" means 11:00.
+    return Object.keys(got).length ? { ...s, wish: { ...s.wish, ...got }, typed: true } : s;
   };
   const servicesOf = (s, idx) => numbered(idx.map((j) => config.locations[s.location].services[j].name));
 

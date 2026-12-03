@@ -4,9 +4,10 @@
 
 const STOP = new Set(['and', 'or', 'the', 'only', 'with', 'of', 'a', 'an', 'for', 'per', 'en', 'die']);
 const WEEKDAYS = [ // getUTCDay order; English, short forms and Afrikaans
-  ['sunday', 'sun', 'sondag'], ['monday', 'mon', 'maandag'], ['tuesday', 'tue', 'tues', 'dinsdag'],
-  ['wednesday', 'wed', 'woensdag'], ['thursday', 'thu', 'thur', 'thurs', 'donderdag'], ['friday', 'fri', 'vrydag'],
-  ['saturday', 'sat', 'saterdag'],
+  // No 'sun', 'sat', 'mon' or 'wed': they're everyday words ("is the sun out?", "c'mon").
+  ['sunday', 'sondag'], ['monday', 'maandag'], ['tuesday', 'tue', 'tues', 'dinsdag'],
+  ['wednesday', 'woensdag'], ['thursday', 'thu', 'thur', 'thurs', 'donderdag'], ['friday', 'fri', 'vrydag'],
+  ['saturday', 'saterdag'],
 ];
 const MONTHS = [
   ['january', 'jan', 'januarie'], ['february', 'feb', 'februarie'], ['march', 'mar', 'maart'], ['april', 'apr'],
@@ -103,7 +104,8 @@ export function understand(text, config, now) {
   const take = (re, fn) => { t = t.replace(re, (...m) => { fn(m); return ' '; }); };
   take(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${MONTH_RE})\\b`, 'g'), (m) => days.push(nextDate(today, monthOf(m[2]), +m[1])));
   take(new RegExp(`\\b(${MONTH_RE})\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b`, 'g'), (m) => days.push(nextDate(today, monthOf(m[1]), +m[2])));
-  take(/\b(\d{1,2})\/(\d{1,2})\b/g, (m) => days.push(+m[2] >= 1 && +m[2] <= 12 ? nextDate(today, +m[2], +m[1]) : undefined));
+  // "1/2 head" and "3/4 leg" are salon fractions, not dates.
+  take(/\b(\d{1,2})\/(\d{1,2})\b/g, (m) => days.push(+m[2] >= 1 && +m[2] <= 12 && !(+m[1] < +m[2] && +m[2] <= 4) ? nextDate(today, +m[2], +m[1]) : undefined));
   take(/\b(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b/g, (m) => days.push(nextDate(today, 0, +m[1])));
   if (/\b(today|vandag)\b/.test(t)) days.push(today);
   if (/\b(tomorrow|tmrw)\b/.test(t) || /(^|[^a-z])môre([^a-z]|$)/.test(raw)) days.push(addDays(today, 1));
