@@ -2,9 +2,11 @@
 // Env: WA_NUMBER = the business's number in international form (27821234567) for the pairing code;
 // OWNER_NUMBER = where booking notes go (default WA_NUMBER: its "message yourself" chat);
 // ONLY_FROM = comma-separated numbers the bot may answer (for testing, so real customers are left alone);
-// CONFIG = settings file (default config.json).
+// CONFIG = settings file (default config.json); AUTH_DIR = the WhatsApp link (default auth);
+// STATE_DIR = bookings, chats and the lock (default state). Give each business its own three to run several on one computer.
 import makeWASocket, { DisconnectReason, generateMessageIDV2, useMultiFileAuthState } from '@whiskeysockets/baileys';
 import { readFileSync, existsSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { handle, oneAtATime, checkConfig } from './flow.js';
 import { jsonCalendar, saveJson } from './calendar-json.js';
 import { toAnswer, digits } from './incoming.js';
@@ -19,15 +21,17 @@ if (problems.length) {
 const WA_NUMBER = digits(process.env.WA_NUMBER);
 const OWNER = digits(process.env.OWNER_NUMBER) || WA_NUMBER;
 const ONLY_FROM = (process.env.ONLY_FROM ?? '').split(',').map(digits).filter(Boolean);
+const AUTH_DIR = process.env.AUTH_DIR || 'auth';
+const STATE_DIR = process.env.STATE_DIR || 'state';
 
-mkdirSync('state', { recursive: true });
-const other = claimLock('state/bot.lock');
+mkdirSync(STATE_DIR, { recursive: true });
+const other = claimLock(join(STATE_DIR, 'bot.lock'));
 if (other) {
   console.error(`The bot is already running (process ${other}). Stop that one first: two copies would answer everyone twice.`);
   process.exit(1);
 }
-const calendar = jsonCalendar('state/bookings.json');
-const STATES = 'state/chats.json';
+const calendar = jsonCalendar(join(STATE_DIR, 'bookings.json'));
+const STATES = join(STATE_DIR, 'chats.json');
 const chats = existsSync(STATES) ? JSON.parse(readFileSync(STATES, 'utf8')) : {};
 const inTurn = oneAtATime();
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -44,12 +48,13 @@ async function send(sock, to, text) {
 }
 
 async function start() {
-  const { state: auth, saveCreds } = await useMultiFileAuthState('auth');
+  const { state: auth, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
+  // Checked before connecting, so a missing number fails at once instead of after a WhatsApp handshake.
+  if (!auth.creds.registered && !WA_NUMBER) throw new Error('Set WA_NUMBER to the WhatsApp number to link, e.g. WA_NUMBER=27821234567');
   const sock = makeWASocket({ auth, markOnlineOnConnect: false });
   sock.ev.on('creds.update', saveCreds);
 
   if (!auth.creds.registered) {
-    if (!WA_NUMBER) throw new Error('Set WA_NUMBER to the WhatsApp number to link, e.g. WA_NUMBER=27821234567');
     await pause(3000);
     const code = await sock.requestPairingCode(WA_NUMBER);
     console.log(`Pairing code: ${code}\nOn the phone: WhatsApp > Linked devices > Link a device > Link with phone number instead.`);
@@ -65,7 +70,7 @@ async function start() {
         process.exit(1);
       }
       const loggedOut = code === DisconnectReason.loggedOut;
-      console.log(loggedOut ? 'Logged out: delete auth/ and pair again.' : 'Connection closed, reconnecting…');
+      console.log(loggedOut ? `Logged out: delete ${AUTH_DIR} and pair again.` : 'Connection closed, reconnecting…');
       if (!loggedOut) setTimeout(start, 5000);
     }
   });
@@ -105,4 +110,7 @@ async function reply(sock, msg, { jid, text, phone, who }) {
   }
 }
 
-start();
+start().catch((err) => {
+  console.error(err.message);
+  process.exit(1);
+});

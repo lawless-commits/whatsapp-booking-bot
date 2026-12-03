@@ -91,6 +91,29 @@ When you're happy, start it without `ONLY_FROM`. To keep it running after restar
 | `ONLY_FROM` | Comma-separated numbers the bot may answer. Leave it out to answer everyone |
 | `OWNER_NUMBER` | Where booking notes go. The default is `WA_NUMBER`, which puts them in your "message yourself" chat |
 | `CONFIG` | Settings file to use. The default is `config.json` |
+| `AUTH_DIR` | Folder for the WhatsApp link. The default is `auth` |
+| `STATE_DIR` | Folder for bookings, chats and the lock. The default is `state` |
+
+### Several businesses on one computer
+
+Each business gets its own folder with its own settings, WhatsApp link and bookings, and runs as its own copy of
+the bot. On a Linux server with systemd:
+
+```bash
+sudo cp deploy/booking-bot@.service /etc/systemd/system/ && sudo systemctl daemon-reload
+scripts/new-client.sh city-barber    # creates /srv/booking-bot/clients/city-barber/{config.json,env,auth,state}
+# edit its config.json and env (WA_NUMBER, and ONLY_FROM while testing), then:
+sudo systemctl enable --now booking-bot@city-barber
+journalctl -u booking-bot@city-barber -f   # the pairing code shows here the first time
+```
+
+The unit expects the app in `/srv/booking-bot/app` and a `bot` user. Or use Docker, one container per business:
+
+```bash
+docker build -t booking-bot .
+docker run -d --restart=always -v /srv/booking-bot/clients/city-barber:/data \
+  --env-file /srv/booking-bot/clients/city-barber/env booking-bot
+```
 
 ## Settings (`config.json`)
 
@@ -143,6 +166,7 @@ quick services that a free stylist can fit in, such as cuts. Everything else wai
 
 - `src/incoming.js` decides which messages to answer: private text chats only, never groups, status updates or
   your own messages.
+- `src/lock.js` stops a second copy running on the same `STATE_DIR`.
 - `src/main.js` connects to WhatsApp through [Baileys](https://github.com/WhiskeySockets/Baileys), the same way
   WhatsApp Web does. It answers private chats only, one message at a time per chat, and shows "typing…" at a
   human pace.
