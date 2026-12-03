@@ -41,7 +41,8 @@ function distance(a, b) {
   return d[a.length][b.length];
 }
 // Short words must be exact ("dry" is not "day"); longer ones may have one typo, long ones two.
-const close = (word, target) => word === target || (target.length >= 4 && distance(word, target) <= (target.length >= 8 ? 2 : 1));
+// The length check skips the distance when it can't be close: a 50,000-letter word took about a second.
+const close = (word, target) => word === target || (target.length >= 4 && Math.abs(word.length - target.length) <= 2 && distance(word, target) <= (target.length >= 8 ? 2 : 1));
 
 /** How many words of `name` the message contains, if it contains all of them; otherwise 0. One typed word
  *  "blowdry" counts as "blow dry" (but two typed words are never joined: "get blowdry" is not "cut blowdry"). */
@@ -87,6 +88,8 @@ const hhmm = (h, m = 0) => `${String(h).padStart(2, '0')}:${String(m).padStart(2
 /** @returns {{ service?: string[], location?: string, locationOptions?: string[], date?: string,
  *   dateOptions?: string[], time?: string, window?: [number, number], name?: string }} */
 export function understand(text, config, now) {
+  // shortcut: reads the first 1,000 characters; booking requests are short, and every chat waits while this runs.
+  text = text.slice(0, 1000);
   const out = {};
   const raw = text.toLowerCase();
   let t = normalise(text);

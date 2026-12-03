@@ -97,3 +97,11 @@ test('a word close to two services is not chosen', () => {
   // "cut" (an alias of both "Cut and blow dry" and north's "Cut") with no location: both offered, nothing picked.
   assert.deepEqual(u('cut').service, ['Cut', 'Cut and blow dry']);
 });
+
+test('a huge message is read quickly (every chat waits while it runs)', () => {
+  for (const text of ['a'.repeat(50000), 'blow dry tomorrow at 2 '.repeat(3000)]) {
+    const start = Date.now();
+    u(text);
+    assert.ok(Date.now() - start < 100, `took ${Date.now() - start} ms`);
+  }
+});
