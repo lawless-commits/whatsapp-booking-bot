@@ -225,6 +225,16 @@ test('answers with words after the number count: "2 please", "2, book me in"', a
   assert.equal(state.wrong, 1, 'a word alone is still not an answer');
 });
 
+test('a time or date typed out is never read as an option number', async () => {
+  // "10:30" would be option 10 (15:00), and "4 Dec" option 4 (Wednesday 9 Dec): both must be asked again instead.
+  for (const [steps, typed] of [[['book', '1', '2', '1'], '10:30'], [['book', '1', '2'], '4 Dec'], [['book', '1', '2'], '4 december']]) {
+    const { replies, state, calendar } = await chat([...steps, typed]);
+    assert.match(replies.at(-1), /^Please reply with a number/, typed);
+    assert.equal(state.wrong, 1);
+    assert.equal(calendar.all.length, 0);
+  }
+});
+
 test('a half-finished booking older than 30 minutes starts over', async () => {
   const calendar = jsonCalendar();
   const { state } = await handle({ state: null, text: 'book', from, now: NOW, config, calendar });
