@@ -12,6 +12,14 @@
   "slot_minutes": 30,
   "notice_minutes": 60,
   "days_ahead": 14,
+  "reminder_hours": [
+    24,
+    2
+  ],
+  "quiet_hours": {
+    "from": "20:00",
+    "to": "07:00"
+  },
   "locations": {
     "city": {
       "name": "City Centre",

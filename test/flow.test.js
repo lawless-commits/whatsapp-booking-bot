@@ -36,7 +36,10 @@ test('books a full appointment and tells the client and the owner', async () => 
   assert.equal(state, null);
   assert.equal(replies.at(-1), 'You’re booked! ✅\n\nBlow dry at Example Hair Studio City Centre\nFriday 4 Dec at 10:30\nName: Thandi M\n\nTo change or cancel, call 010 000 0000.');
   assert.match(owner, /New booking: Thandi M/);
-  assert.deepEqual(calendar.all, [{ location: 'city', service: 'Blow dry', minutes: 40, date: '2026-12-04', start: '10:30', name: 'Thandi M', phone: from }]);
+  const [{ id, ...saved }] = calendar.all;
+  assert.match(id, /^[0-9a-f-]{36}$/, 'each booking has its own id');
+  assert.deepEqual(saved, { location: 'city', service: 'Blow dry', minutes: 40, date: '2026-12-04', start: '10:30', name: 'Thandi M',
+    phone: from, chat: '', bookedAt: +NOW, status: 'booked' });
 });
 
 test('a hidden number: the note names the customer, the booking has no fake phone number', async () => {
@@ -181,6 +184,13 @@ test('settings problems are found before the bot starts', () => {
   assert.match(problems, /"tuesday" isn't a day; write it like "Tuesday"/);
   assert.match(problems, /opens "18:00" and closes "18:00"/);
   assert.match(problems, /location "north": every service needs a "name" and "minutes" above 0/);
+});
+
+test('reminder settings are checked', () => {
+  const bad = { ...config, reminder_hours: [24, 'two'], quiet_hours: { from: '8pm' } };
+  const problems = checkConfig(bad).join('\n');
+  assert.match(problems, /"reminder_hours" must be a list of hours/);
+  assert.match(problems, /"quiet_hours" needs "from" and "to" times/);
 });
 
 test('aliases must be lists of words', () => {

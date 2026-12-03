@@ -14,6 +14,8 @@ bookings on WhatsApp.
   Meta approval or a new number.
 - 🗓️ **Never double-books.** Taken times aren't offered, and the time is checked again just before booking.
 - 🏠 **One location or many.** With one location the bot goes straight to your services.
+- ⏰ **Reminders cut no-shows.** A day before and two hours before, customers get a reminder: reply 1 to confirm or
+  2 to cancel, which frees the slot at once. Never at night, never twice.
 - 🔔 **You stay in the loop.** Every booking, and every customer who gets stuck, lands in your own chat.
 - 🙋 **Leaves your other chats alone.** Only messages about booking start it. Friends, questions and complaints are
   left for you. When you reply to someone yourself, the bot stays out of that chat for two hours.
@@ -137,6 +139,8 @@ docker run -d --restart=always --user "$(id -u bot):$(id -g bot)" \
   "slot_minutes": 30,                  // start times every 30 minutes
   "notice_minutes": 60,                // earliest booking is an hour from now
   "days_ahead": 14,                    // how far ahead to look for open days
+  "reminder_hours": [24, 2],           // reminders this many hours before a visit; leave out for none
+  "quiet_hours": { "from": "20:00", "to": "07:00" },  // reminders due at night wait for the morning
   "locations": {
     "city": {
       "name": "City Centre",
@@ -181,6 +185,8 @@ quick services that a free stylist can fit in, such as cuts. Everything else wai
 - `src/understand.js` reads typed details (service, location, day, time, name) with plain rules: names, aliases,
   small typos, "tomorrow", "next Friday", "5 Dec", "2pm", "after 2", "morning", and Afrikaans words. It only
   fills what it's sure of; ties and gaps go back to the menu.
+- `src/reminders.js` decides which bookings are due a reminder. `main.js` checks every minute, marks each one sent
+  before sending it (so a restart can't send it twice), and replies of 1 or 2 confirm or cancel the booking.
 - `src/incoming.js` decides which messages to answer: private text chats only, never groups, status updates or
   your own messages.
 - `src/lock.js` stops a second copy running on the same `STATE_DIR`.
@@ -209,7 +215,6 @@ Ideas are welcome, and so are pull requests:
 - [ ] Calendars: Google Calendar, Booksy, Fresha, Square, Cal.com
 - [ ] Choosing a staff member
 - [ ] Customers cancelling or moving their own booking
-- [ ] Reminders the day before
 - [ ] Messages in other languages
 - [ ] Docker image
 
