@@ -211,6 +211,12 @@ test('asking to book again partway through starts over, without a wrong answer',
   assert.equal(state.wrong, 0);
 });
 
+test('answering the name question with "Booking for…" books, it doesn\'t start over', async () => {
+  const { replies, calendar } = await chat(['book', '1', '2', '1', '1', 'Booking for Thandi please']);
+  assert.match(replies.at(-1), /^You’re booked!/);
+  assert.equal(calendar.all.length, 1);
+});
+
 test('a half-finished booking older than 30 minutes starts over', async () => {
   const calendar = jsonCalendar();
   const { state } = await handle({ state: null, text: 'book', from, now: NOW, config, calendar });
