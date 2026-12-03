@@ -229,7 +229,8 @@ test('a time or date typed out is never read as an option number', async () => {
   // "10:30" would be option 10 (15:00), and "4 Dec" option 4 (Wednesday 9 Dec): both must be asked again instead.
   const atTime = ['book', '1', '2', '1']; const atDay = ['book', '1', '2'];
   for (const [steps, typed] of [[atTime, '10:30'], [atTime, '2pm'], [atTime, '2 pm'], [atTime, '2 a.m.'], [atTime, "2 o'clock"],
-    [atDay, '4 Dec'], [atDay, '4 december'], [atDay, '5th'], [atDay, '8 Tuesday']]) {
+    [atTime, '12 noon'], [atTime, '2 in the afternoon'], [atTime, '5 this evening'],
+    [atDay, '4 Dec'], [atDay, '4 december'], [atDay, '5th'], [atDay, '8 Tuesday'], [atDay, '3 tomorrow morning'], [atDay, '2 next week']]) {
     const { replies, state, calendar } = await chat([...steps, typed]);
     assert.match(replies.at(-1), /^Please reply with a number/, typed);
     assert.equal(state.wrong, 1);

@@ -16,9 +16,10 @@ const label = (iso) => { const d = new Date(`${iso}T12:00:00Z`); return `${dayNa
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const numbered = (items) => items.map((text, i) => `${i + 1}. ${text}`).join('\n');
 // The number a reply starts with, so "2 please" or "2, book me in" pick option 2. Not when it's a time or date typed
-// out ("10:30", "2pm", "2 pm", "5th", "4 Dec"): reading those as option 10, 2, 5 or 4 would book the wrong one.
+// out ("10:30", "2pm", "12 noon", "5th", "4 Dec", "3 tomorrow"): reading those as option 10, 2, 12, 5, 4 or 3 would
+// book the wrong one. Asking again is always the safe result.
 // Whole words only, so "2 for my wedding" still picks 2.
-const TIME_OR_DATE = /\b(am|pm|a\.m|p\.m|o.?clock|jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?|mon(day)?|tues?(day)?|wed(nesday)?|thu(rs?)?(day)?|fri(day)?|sat(urday)?|sun(day)?)\b/i;
+const TIME_OR_DATE = /\b(am|pm|a\.m|p\.m|o.?clock|noon|midday|morning|afternoon|evening|night|tonight|today|tomorrow|week|weekend|jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|june?|july?|aug(ust)?|sept?(ember)?|oct(ober)?|nov(ember)?|dec(ember)?|mon(day)?|tues?(day)?|wed(nesday)?|thu(rs?)?(day)?|fri(day)?|sat(urday)?|sun(day)?)\b/i;
 const pick = (text, count) => {
   const m = text.trim().match(/^(\d+)(\D*)$/);
   // A letter right after the number is a suffix: "2pm", "5th", "2h".
