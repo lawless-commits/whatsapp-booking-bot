@@ -331,6 +331,16 @@ test('a change request at the check is not a yes', async () => {
   }
 });
 
+test('a very long reply at the check is answered at once', async () => {
+  const { state, calendar } = await chat(['blow dry at city centre tomorrow at 10:30 my name is Thandi']);
+  const start = Date.now();
+  const r = await handle({ state, text: `${'ok '.repeat(1000)}but`, from, phone: from, now: NOW, config, calendar });
+  assert.ok(Date.now() - start < 200, `took ${Date.now() - start} ms`);
+  assert.equal(r.state.step, 'confirm');
+  const yes = await handle({ state, text: 'Yes, book it please!', from, phone: from, now: NOW, config, calendar });
+  assert.match(yes.replies[0], /^You’re booked!/);
+});
+
 test('a newer typed detail wins over an older one', async () => {
   const { state } = await chat(['blow dry at 10 at city centre', 'saturday at 11']);
   assert.equal(state.day, '2026-12-05');

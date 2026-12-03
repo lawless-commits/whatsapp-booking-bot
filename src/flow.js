@@ -124,9 +124,16 @@ export function oneAtATime() {
 
 const HINT = '\n\nReply with a number (0 to stop at any time).';
 // Only yes-words (one or several: "yes book it please") or only no-words. "ok but can we make it 11:30?" has other
-// words, so it's a change request, not a yes, and is asked again.
-const YES = /^(\s*(1|yes|yep|ja|yebo|confirm|ok|okay|please|asseblief|book it)[\s,.!]*)+$/i;
-const NO = /^(\s*(2|no|nope|nee|change|start again)[\s,.!]*)+$/i;
+// words, so it's a change request, not a yes, and is asked again. Checked word by word: a repeating regex here took
+// seconds on a long "ok ok ok … but" and every chat waits in the same queue.
+const YES_WORDS = new Set(['1', 'yes', 'yep', 'ja', 'yebo', 'confirm', 'ok', 'okay', 'please', 'asseblief', 'bookit']);
+const NO_WORDS = new Set(['2', 'no', 'nope', 'nee', 'change', 'startagain']);
+const onlyWords = (set) => (text) => {
+  const words = text.toLowerCase().replace(/book it/g, 'bookit').replace(/start again/g, 'startagain').split(/[\s,.!]+/).filter(Boolean);
+  return words.length > 0 && words.every((w) => set.has(w));
+};
+const isYes = onlyWords(YES_WORDS);
+const isNo = onlyWords(NO_WORDS);
 const inWindow = ([from, to]) => (t) => toMin(t) >= from && toMin(t) < to;
 
 /** from = how the owner's notes name the customer; phone = their number for the booking ('' if hidden).
@@ -304,8 +311,8 @@ export async function handle({ state, text, from, phone = '', now, config, calen
       return proceed({ ...state, name }, '');
     }
     case 'confirm': {
-      if (YES.test(text)) return book(state);
-      if (NO.test(text)) return proceed({}, 'No problem, let’s start again.\n\n');
+      if (isYes(text)) return book(state);
+      if (isNo(text)) return proceed({}, 'No problem, let’s start again.\n\n');
       return again(['Please reply 1 to book or 2 to start again.']);
     }
     default:
