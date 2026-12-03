@@ -24,10 +24,13 @@ async function chat(messages, { calendar = jsonCalendar(), cfg = config, now = N
   return { replies, owner, state, calendar };
 }
 
-test('ignores messages that are not about booking', async () => {
-  const { replies, state } = await chat(['Hi! Are you open on Monday?']);
+test('ignores messages that are not about booking (a common question gets its answer instead)', async () => {
+  const { replies, state } = await chat(['Hi! How was your weekend?']);
   assert.deepEqual(replies, []);
   assert.equal(state, null);
+  const hours = await chat(['Hi! Are you open on Monday?']);
+  assert.match(hours.replies[0], /^Our opening hours:/);
+  assert.equal(hours.state, null, 'no booking started');
 });
 
 test('books a full appointment and tells the client and the owner', async () => {

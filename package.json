@@ -4,7 +4,8 @@
   "description": "A free WhatsApp booking bot for salons, barbers and small businesses. Customers book from a numbered menu. No AI fees, no WhatsApp Business API.",
   "scripts": {
     "start": "node src/main.js",
-    "test": "node --test"
+    "test": "node --test",
+    "bookings": "node src/export.js"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "^7.0.1"

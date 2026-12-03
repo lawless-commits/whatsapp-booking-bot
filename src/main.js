@@ -12,6 +12,7 @@ import { jsonCalendar, saveJson } from './calendar-json.js';
 import { toAnswer, digits } from './incoming.js';
 import { claimLock } from './lock.js';
 import { dueReminders } from './reminders.js';
+import { summaryDue, summaryText } from './summary.js';
 
 const config = JSON.parse(readFileSync(process.env.CONFIG ?? 'config.json', 'utf8'));
 const problems = checkConfig(config);
@@ -132,6 +133,18 @@ async function remind() {
   }
 }
 setInterval(() => remind().catch((err) => console.error('Reminder check failed:', err)), 60e3);
+
+// The owner's morning summary, once a day: the day is saved before sending, so a restart can't send it twice.
+const SUMMARY = join(STATE_DIR, 'summary.json');
+async function summarise() {
+  if (!live || !OWNER) return;
+  const lastSent = existsSync(SUMMARY) ? JSON.parse(readFileSync(SUMMARY, 'utf8')).lastSent : undefined;
+  const day = summaryDue(config, new Date(), lastSent);
+  if (!day) return;
+  saveJson(SUMMARY, { lastSent: day });
+  await send(live, `${OWNER}@s.whatsapp.net`, summaryText(await calendar.list(), config, day));
+}
+setInterval(() => summarise().catch((err) => console.error('Morning summary failed:', err)), 60e3);
 
 start().catch((err) => {
   console.error(err.message);
