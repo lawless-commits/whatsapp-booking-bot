@@ -3,11 +3,12 @@
 // OWNER_NUMBER = where booking notes go (default WA_NUMBER: its "message yourself" chat);
 // ONLY_FROM = comma-separated numbers the bot may answer (for testing, so real customers are left alone);
 // CONFIG = settings file (default config.json).
-import makeWASocket, { DisconnectReason, useMultiFileAuthState } from '@whiskeysockets/baileys';
+import makeWASocket, { DisconnectReason, generateMessageIDV2, useMultiFileAuthState } from '@whiskeysockets/baileys';
 import { readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { handle, oneAtATime, checkConfig } from './flow.js';
 import { jsonCalendar, saveJson } from './calendar-json.js';
-import { toAnswer } from './incoming.js';
+import { toAnswer, digits } from './incoming.js';
+import { claimLock } from './lock.js';
 
 const config = JSON.parse(readFileSync(process.env.CONFIG ?? 'config.json', 'utf8'));
 const problems = checkConfig(config);
@@ -15,17 +16,32 @@ if (problems.length) {
   console.error(`Please fix ${process.env.CONFIG ?? 'config.json'}:\n- ${problems.join('\n- ')}`);
   process.exit(1);
 }
-const digits = (s) => (s ?? '').replace(/\D/g, '');
 const WA_NUMBER = digits(process.env.WA_NUMBER);
 const OWNER = digits(process.env.OWNER_NUMBER) || WA_NUMBER;
 const ONLY_FROM = (process.env.ONLY_FROM ?? '').split(',').map(digits).filter(Boolean);
 
 mkdirSync('state', { recursive: true });
+const other = claimLock('state/bot.lock');
+if (other) {
+  console.error(`The bot is already running (process ${other}). Stop that one first: two copies would answer everyone twice.`);
+  process.exit(1);
+}
 const calendar = jsonCalendar('state/bookings.json');
 const STATES = 'state/chats.json';
 const chats = existsSync(STATES) ? JSON.parse(readFileSync(STATES, 'utf8')) : {};
 const inTurn = oneAtATime();
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+// shortcut: kept in memory, so a restart forgets who the owner was talking to; fine for a 2-hour pause.
+const ownerAt = new Map();
+const botSent = new Set();
+
+// Sends with an id chosen first, so the bot can tell its own messages from the owner's.
+async function send(sock, to, text) {
+  const messageId = generateMessageIDV2(sock.user?.id);
+  botSent.add(messageId);
+  if (botSent.size > 1000) botSent.delete(botSent.values().next().value);
+  await sock.sendMessage(to, { text }, { messageId });
+}
 
 async function start() {
   const { state: auth, saveCreds } = await useMultiFileAuthState('auth');
@@ -42,7 +58,13 @@ async function start() {
   sock.ev.on('connection.update', ({ connection, lastDisconnect }) => {
     if (connection === 'open') console.log('Connected to WhatsApp.');
     if (connection === 'close') {
-      const loggedOut = lastDisconnect?.error?.output?.statusCode === DisconnectReason.loggedOut;
+      const code = lastDisconnect?.error?.output?.statusCode;
+      if (code === DisconnectReason.connectionReplaced) {
+        // Another copy (or WhatsApp Web with this link) took over: reconnecting would just kick it off in turn, forever.
+        console.error('Another copy of the bot took over this WhatsApp link. Stopping this one.');
+        process.exit(1);
+      }
+      const loggedOut = code === DisconnectReason.loggedOut;
       console.log(loggedOut ? 'Logged out: delete auth/ and pair again.' : 'Connection closed, reconnecting…');
       if (!loggedOut) setTimeout(start, 5000);
     }
@@ -51,7 +73,7 @@ async function start() {
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (type !== 'notify') return; // only new messages, not history being synced
     for (const msg of messages) {
-      const incoming = toAnswer(msg, ONLY_FROM);
+      const incoming = toAnswer(msg, { onlyFrom: ONLY_FROM, ownerAt, botSent });
       if (!incoming) continue;
       const { jid } = incoming;
 
@@ -75,9 +97,9 @@ async function reply(sock, msg, { jid, text, phone, who }) {
       // Reply at a person's pace, with "typing…", so it reads like the salon and not a spam bot.
       await sock.sendPresenceUpdate('composing', jid);
       await pause(1200 + Math.min(line.length * 25, 3000));
-      await sock.sendMessage(jid, { text: line });
+      await send(sock, jid, line);
     }
-    if (r.owner && OWNER) await sock.sendMessage(`${OWNER}@s.whatsapp.net`, { text: `📅 Booking bot: ${r.owner}` });
+    if (r.owner && OWNER) await send(sock, `${OWNER}@s.whatsapp.net`, `📅 Booking bot: ${r.owner}`);
   } catch (err) {
     console.error('Could not handle a message:', err);
   }

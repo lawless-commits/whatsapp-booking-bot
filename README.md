@@ -16,7 +16,7 @@ bookings on WhatsApp.
 - 🏠 **One location or many.** With one location the bot goes straight to your services.
 - 🔔 **You stay in the loop.** Every booking, and every customer who gets stuck, lands in your own chat.
 - 🙋 **Leaves your other chats alone.** Only messages about booking start it. Friends, questions and complaints are
-  left for you.
+  left for you. When you reply to someone yourself, the bot stays out of that chat for two hours.
 
 ## What your customers see
 
@@ -146,7 +146,8 @@ quick services that a free stylist can fit in, such as cuts. Everything else wai
   WhatsApp Web does. It answers private chats only, one message at a time per chat, and shows "typing…" at a
   human pace.
 
-Customers can send `0` to stop at any time. A half-finished booking resets after 30 minutes. After three answers
+Only one copy of the bot can run at a time (`state/bot.lock`): a second copy would answer everyone twice. Customers
+can send `0` to stop at any time, or ask to book again to start over. A half-finished booking resets after 30 minutes. After three answers
 it can't use, the bot hands the customer over to you.
 
 ## Good to know

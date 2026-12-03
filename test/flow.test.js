@@ -128,8 +128,9 @@ test('every open time is offered, including the afternoon', async () => {
 test('a day split around lunch offers both parts', async () => {
   const split = structuredClone(config);
   split.locations.city.hours = [
-    { days: ['Saturday'], opens: '08:00', closes: '12:00' },
+    // Afternoon listed first, so the order check below really tests the sorting.
     { days: ['Saturday'], opens: '13:00', closes: '17:00' },
+    { days: ['Saturday'], opens: '08:00', closes: '12:00' },
   ];
   const times = await freeTimes(split, jsonCalendar(), 'city', blowDry, '2026-12-05', NOW);
   assert.ok(times.includes('11:00') && times.includes('13:00') && times.includes('16:00'), times.join(' '));
@@ -201,6 +202,19 @@ test('0 stops; wrong answers are repeated, then handed to the owner', async () =
   assert.match(replies.at(-1), /Someone from Example Hair Studio will message you/);
   assert.match(owner, /got stuck/);
   assert.equal(state, null);
+});
+
+test('asking to book again partway through starts over, without a wrong answer', async () => {
+  const { replies, state } = await chat(['book', '1', 'Hi again, can I book a blow dry?']);
+  assert.match(replies.at(-1), /^Hi! 👋 Let’s get you booked/);
+  assert.equal(state.step, 'location');
+  assert.equal(state.wrong, 0);
+});
+
+test('answering the name question with "Booking for…" books, it doesn\'t start over', async () => {
+  const { replies, calendar } = await chat(['book', '1', '2', '1', '1', 'Booking for Thandi please']);
+  assert.match(replies.at(-1), /^You’re booked!/);
+  assert.equal(calendar.all.length, 1);
 });
 
 test('a half-finished booking older than 30 minutes starts over', async () => {
