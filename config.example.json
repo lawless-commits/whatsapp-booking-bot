@@ -45,20 +45,44 @@
         {
           "name": "Cut and blow dry",
           "minutes": 40,
-          "overlap": true
+          "overlap": true,
+          "aliases": [
+            "haircut",
+            "cut"
+          ]
         },
         {
           "name": "Blow dry",
-          "minutes": 40
+          "minutes": 40,
+          "aliases": [
+            "blowdry",
+            "blow-dry",
+            "blow out"
+          ]
         },
         {
           "name": "Colour",
-          "minutes": 90
+          "minutes": 90,
+          "aliases": [
+            "color",
+            "dye",
+            "tint"
+          ]
         },
         {
           "name": "Gel nails",
-          "minutes": 60
+          "minutes": 60,
+          "aliases": [
+            "nails",
+            "gel",
+            "manicure"
+          ]
         }
+      ],
+      "aliases": [
+        "city",
+        "town",
+        "cbd"
       ]
     },
     "north": {
@@ -80,12 +104,22 @@
         {
           "name": "Cut",
           "minutes": 30,
-          "overlap": true
+          "overlap": true,
+          "aliases": [
+            "haircut",
+            "trim"
+          ]
         },
         {
           "name": "Beard trim",
-          "minutes": 20
+          "minutes": 20,
+          "aliases": [
+            "beard"
+          ]
         }
+      ],
+      "aliases": [
+        "north"
       ]
     }
   }

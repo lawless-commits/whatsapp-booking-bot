@@ -1,5 +1,7 @@
-// The booking conversation, with no AI: the client picks numbered options, so nothing is ever misunderstood.
-// Pure logic: give it the chat's state and the client's message, get back the new state, the replies to send,
+import { understand } from './understand.js';
+
+// The booking conversation, with no AI: typed details are understood by plain rules (src/understand.js) and
+// everything missing or unclear is a numbered question, so nothing is ever guessed. Pure logic: give it the chat's state and the client's message, get back the new state, the replies to send,
 // and a note for the owner. Availability and booking come from `calendar` (see src/calendar-json.js).
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -56,8 +58,10 @@ export function checkConfig(config) {
   }
   const locations = Object.entries(config.locations ?? {});
   if (!locations.length) problems.push('"locations" is empty');
+  const aliasesOk = (a) => a === undefined || (Array.isArray(a) && a.every((x) => typeof x === 'string' && x.trim()));
   for (const [key, loc] of locations) {
     if (!loc.name) problems.push(`location "${key}" has no "name"`);
+    if (!aliasesOk(loc.aliases)) problems.push(`location "${key}": "aliases" must be a list of words, like ["town"]`);
     if (!loc.hours?.length) problems.push(`location "${key}" has no "hours"`);
     for (const h of loc.hours ?? []) {
       if (!h.days?.length) problems.push(`location "${key}": every hours entry needs "days"`);
@@ -65,7 +69,10 @@ export function checkConfig(config) {
       if (!time.test(h.opens) || !time.test(h.closes) || h.opens >= h.closes) problems.push(`location "${key}": opens "${h.opens}" and closes "${h.closes}" must be times like "08:00", opening first`);
     }
     if (!loc.services?.length) problems.push(`location "${key}" has no "services"`);
-    for (const s of loc.services ?? []) if (!s.name || !(Number.isInteger(s.minutes) && s.minutes > 0)) problems.push(`location "${key}": every service needs a "name" and "minutes" above 0`);
+    for (const s of loc.services ?? []) {
+      if (!s.name || !(Number.isInteger(s.minutes) && s.minutes > 0)) problems.push(`location "${key}": every service needs a "name" and "minutes" above 0`);
+      if (!aliasesOk(s.aliases)) problems.push(`location "${key}": "aliases" of "${s.name}" must be a list of words, like ["color"]`);
+    }
   }
   return problems;
 }
@@ -115,20 +122,27 @@ export function oneAtATime() {
   };
 }
 
+const HINT = '\n\nReply with a number (0 to stop at any time).';
+const YES = /^\s*(1|yes|yep|ja|yebo|confirm|ok|okay|book it)\b/i;
+const NO = /^\s*(2|no|nope|nee|change|start again)\b/i;
+const inWindow = ([from, to]) => (t) => toMin(t) >= from && toMin(t) < to;
+
 /** from = how the owner's notes name the customer; phone = their number for the booking ('' if hidden).
+ *  Typed details ("blow dry Friday at 2") fill what they can through understand(); anything missing or unclear is
+ *  asked as a numbered question, and anything filled from typing is confirmed before booking.
  *  @returns {Promise<{state: object|null, replies: string[], owner?: string}>} */
 export async function handle({ state, text, from, phone = '', now, config, calendar }) {
   if (state && now - state.at > SESSION_MINUTES * 60e3) state = null; // an old half-finished booking starts over
   const keys = Object.keys(config.locations);
-  const names = keys.map((k) => config.locations[k].name);
+  const nameOf = (k) => config.locations[k].name;
   // A whole word in any script: \b only knows a-z, so it would never match Cyrillic, Arabic, Greek…
   const trigger = new RegExp(`(?<![\\p{L}\\p{N}])(${(config.triggers ?? DEFAULT_TRIGGERS).map((t) => escapeRe(t.trim())).join('|')})(?![\\p{L}\\p{N}])`, 'iu');
   // "Hi again, can I book…" partway through starts over. Not when it answers the question: at the name step
-  // ("Booking for Thandi"), or when it starts with a number ("2, book me in").
-  if (state && state.step !== 'name' && !/^\s*\d/.test(text) && trigger.test(text)) state = null;
+  // ("Booking for Thandi"), at the check ("yes, book it"), or when it starts with a number ("2, book me in").
+  if (state && !['name', 'confirm'].includes(state.step) && !/^\s*\d/.test(text) && trigger.test(text)) state = null;
 
   const done = (replies, owner) => ({ state: null, replies, owner });
-  const ask = (step, extra, replies) => ({ state: { ...state, ...extra, step, at: +now, wrong: 0 }, replies });
+  const ask = (s, step, extra, reply) => ({ state: { ...s, ...extra, step, at: +now, wrong: 0 }, replies: [reply] });
   const again = (replies) => {
     const wrong = (state.wrong ?? 0) + 1;
     if (wrong >= MAX_WRONG) {
@@ -137,69 +151,159 @@ export async function handle({ state, text, from, phone = '', now, config, calen
     }
     return { state: { ...state, wrong, at: +now }, replies };
   };
-  const services = (key) => numbered(config.locations[key].services.map((s) => s.name));
-  const askService = (key, intro) => ask('service', { location: key }, [`${intro}What would you like?\n${services(key)}\n\nReply with a number (0 to stop at any time).`]);
+  const heard = () => understand(text, config, now);
+  // Typed details join the wish list; whatever is still unknown is filled from it later.
+  const merge = (s, h) => {
+    const got = Object.fromEntries(Object.entries(h ?? {}).filter(([, v]) => v !== undefined));
+    return Object.keys(got).length ? { ...s, wish: { ...got, ...s.wish }, typed: true } : s;
+  };
+  const servicesOf = (s, idx) => numbered(idx.map((j) => config.locations[s.location].services[j].name));
 
+  /** Asks the next thing that's still missing, filling what it can from the wish list. */
+  const proceed = async (s, intro) => {
+    const w = s.wish ?? {};
+    if (s.location === undefined) {
+      if (keys.length === 1) s = { ...s, location: keys[0] };
+      else if (w.location) { s = { ...s, location: w.location }; intro += `${nameOf(w.location)}. `; } else {
+        const opts = w.locationOptions ?? keys;
+        return ask(s, 'location', { choices: opts }, `${intro}Which ${config.location_word ?? 'location'}?\n${numbered(opts.map(nameOf))}${HINT}`);
+      }
+    }
+    const loc = config.locations[s.location];
+    if (s.service === undefined) {
+      const all = loc.services.map((_, j) => j);
+      const here = w.service ? all.filter((j) => w.service.includes(loc.services[j].name)) : [];
+      if (here.length === 1) { s = { ...s, service: here[0] }; intro += `${loc.services[here[0]].name}. `; } else {
+        const note = w.service && !here.length ? `Sorry, ${loc.name} doesn’t offer ${w.service.join(' or ')}. ` : '';
+        const opts = here.length > 1 ? here : all;
+        return ask(s, 'service', { choices: opts }, `${intro}${note}What would you like?\n${servicesOf(s, opts)}${HINT}`);
+      }
+    }
+    const service = loc.services[s.service];
+    if (!s.day) {
+      const times = (iso) => freeTimes(config, calendar, s.location, service, iso, now);
+      let note = '';
+      let days;
+      if (w.date) {
+        if ((await times(w.date)).length) { s = { ...s, day: w.date }; intro += `${label(w.date)}. `; } else note = `Sorry, there are no free times for ${service.name} on ${label(w.date)}. `;
+      } else if (w.dateOptions) {
+        const open = [];
+        for (const d of w.dateOptions) if ((await times(d)).length) open.push(d);
+        if (open.length) days = open; else note = `Sorry, ${w.dateOptions.map(label).join(' and ')} ${w.dateOptions.length > 1 ? 'are' : 'is'} full. `;
+      }
+      if (!s.day) {
+        if (!days) {
+          days = await openDays(config, calendar, s.location, service, now);
+          if (!days.length) return done([`Sorry, there are no open times for ${service.name} soon. Someone from ${config.business} will message you.`],
+            `${from} wants ${service.name} at ${loc.name}, but there are no open times.`);
+          if (w.window) {
+            const fits = [];
+            for (const d of days) if ((await times(d)).some(inWindow(w.window))) fits.push(d);
+            if (fits.length) days = fits;
+          }
+        }
+        return ask(s, 'day', { days }, `${intro}${note}Which day?\n${numbered(days.map(label))}`);
+      }
+    }
+    if (!s.time) {
+      const times = await freeTimes(config, calendar, s.location, service, s.day, now);
+      let note = '';
+      let list = times;
+      if (w.time && times.includes(w.time)) { s = { ...s, time: w.time }; intro += `${w.time}. `; } else if (w.time) {
+        // Never moved without asking: the nearest free times, as a numbered question.
+        note = `Sorry, ${w.time} isn’t free. The nearest times are:\n`;
+        list = [...times].sort((a, b) => Math.abs(toMin(a) - toMin(w.time)) - Math.abs(toMin(b) - toMin(w.time))).slice(0, 6).sort();
+      } else if (w.window) {
+        const fits = times.filter(inWindow(w.window));
+        if (fits.length) list = fits; else note = 'Sorry, nothing is free then. ';
+      }
+      if (!s.time) return ask(s, 'time', { times: list }, `${intro}${note}${note.endsWith('\n') ? '' : 'What time?\n'}${numbered(list)}`);
+    }
+    if (!s.name) {
+      if (w.name) s = { ...s, name: w.name };
+      else return ask(s, 'name', {}, `${intro}Last step: what name should we book under?`);
+    }
+    if (s.typed) {
+      const where = keys.length > 1 ? ` ${loc.name}` : '';
+      return ask(s, 'confirm', {}, `${intro}Please check:\n${service.name} at ${config.business}${where}\n${label(s.day)} at ${s.time}\nName: ${s.name}\n\nReply 1 to book or 2 to start again.`);
+    }
+    return book(s);
+  };
+
+  /** Books after checking the time once more: someone else may have taken it while this customer was choosing. */
+  const book = async (s) => {
+    const loc = config.locations[s.location];
+    const service = loc.services[s.service];
+    const still = await freeTimes(config, calendar, s.location, service, s.day, now);
+    if (!still.includes(s.time)) {
+      if (!still.length) return done([`Sorry, ${label(s.day)} has just filled up. Message “book” to pick another day.`]);
+      return ask({ ...s, time: undefined }, 'time', { times: still }, `Sorry, ${s.time} was just booked by someone else. Can you come at another time?\n${numbered(still)}`);
+    }
+    await calendar.book({ location: s.location, service: service.name, minutes: service.minutes, date: s.day, start: s.time, name: s.name, phone });
+    const where = keys.length > 1 ? ` ${loc.name}` : '';
+    const change = loc.phone ? `To change or cancel, call ${loc.phone}.` : 'To change or cancel, just message us.';
+    return done([`You’re booked! ✅\n\n${service.name} at ${config.business}${where}\n${label(s.day)} at ${s.time}\nName: ${s.name}\n\n${change}`],
+      `New booking: ${s.name} (${from}), ${service.name} at ${loc.name}, ${label(s.day)} ${s.time}.`);
+  };
+
+  const hi = `Hi! 👋 Let’s get you booked at ${config.business}.\n\n`;
   if (!state) {
-    if (!trigger.test(text)) return { state: null, replies: [] };
-    state = {};
-    const hi = `Hi! 👋 Let’s get you booked at ${config.business}.\n\n`;
-    // One location: skip straight to the services.
-    if (keys.length === 1) return askService(keys[0], hi);
-    return ask('location', {}, [`${hi}Which ${config.location_word ?? 'location'}?\n${numbered(names)}\n\nReply with a number (0 to stop at any time).`]);
+    const h = heard();
+    // A booking starts with a trigger word, or with a service and when ("blow dry Friday morning"). A service alone
+    // ("my nails broke lol") or a day alone ("see you Friday") is left for the owner.
+    const when = h.date || h.dateOptions || h.time || h.window;
+    if (!trigger.test(text) && !(h.service && when)) return { state: null, replies: [] };
+    return proceed(merge({}, h), hi);
   }
   if (CANCEL.test(text)) return done(['No problem, nothing was booked. Message us any time to book.']);
 
-  const location = config.locations[state.location];
-  const service = location?.services[state.service];
-
+  // The answer to the question asked: a number from the list, or the same thing typed out.
   switch (state.step) {
     case 'location': {
-      const i = pick(text, keys.length);
-      if (i < 0) return again([`Please reply with a number:\n${numbered(names)}`]);
-      return askService(keys[i], `${names[i]}. `);
+      const h = pick(text, state.choices.length) < 0 ? heard() : undefined;
+      const key = h ? (state.choices.includes(h.location) ? h.location : undefined) : state.choices[pick(text, state.choices.length)];
+      if (!key) return again([`Please reply with a number:\n${numbered(state.choices.map(nameOf))}`]);
+      return proceed(merge({ ...state, location: key }, h), `${nameOf(key)}. `);
     }
     case 'service': {
-      const i = pick(text, location.services.length);
-      if (i < 0) return again([`Please reply with a number:\n${services(state.location)}`]);
-      const chosen = location.services[i];
-      const days = await openDays(config, calendar, state.location, chosen, now);
-      if (!days.length) return done([`Sorry, there are no open times for ${chosen.name} soon. Someone from ${config.business} will message you.`],
-        `${from} wants ${chosen.name} at ${location.name}, but there are no open times.`);
-      return ask('day', { service: i, days }, [`${chosen.name}. Which day?\n${numbered(days.map(label))}`]);
+      const loc = config.locations[state.location];
+      const i = pick(text, state.choices.length);
+      const h = i < 0 ? heard() : undefined;
+      const named = h?.service ? state.choices.filter((j) => h.service.includes(loc.services[j].name)) : [];
+      const j = i >= 0 ? state.choices[i] : named.length === 1 ? named[0] : undefined;
+      if (j === undefined) return again([`Please reply with a number:\n${servicesOf(state, state.choices)}`]);
+      return proceed(merge({ ...state, service: j }, h && { ...h, service: undefined }), `${loc.services[j].name}. `);
     }
     case 'day': {
       const i = pick(text, state.days.length);
-      if (i < 0) return again([`Please reply with a number:\n${numbered(state.days.map(label))}`]);
-      const times = await freeTimes(config, calendar, state.location, service, state.days[i], now);
-      if (!times.length) {
+      const h = i < 0 ? heard() : undefined;
+      const day = i >= 0 ? state.days[i] : state.days.includes(h.date) ? h.date : undefined;
+      if (!day) return again([`Please reply with a number:\n${numbered(state.days.map(label))}`]);
+      const loc = config.locations[state.location];
+      if (!(await freeTimes(config, calendar, state.location, loc.services[state.service], day, now)).length) {
         // Not the customer's mistake: drop the full day and ask again without counting a wrong answer.
-        const days = state.days.filter((d) => d !== state.days[i]);
-        if (!days.length) return done([`Sorry, ${location.name} has just filled up. Message “book” to try again later.`]);
-        return ask('day', { days }, [`Sorry, ${label(state.days[i])} has just filled up. Please pick another day:\n${numbered(days.map(label))}`]);
+        const days = state.days.filter((d) => d !== day);
+        if (!days.length) return done([`Sorry, ${loc.name} has just filled up. Message “book” to try again later.`]);
+        return ask(state, 'day', { days }, `Sorry, ${label(day)} has just filled up. Please pick another day:\n${numbered(days.map(label))}`);
       }
-      return ask('time', { day: state.days[i], times }, [`${label(state.days[i])}. What time?\n${numbered(times)}`]);
+      return proceed(merge({ ...state, day }, h && { ...h, date: undefined, dateOptions: undefined }), `${label(day)}. `);
     }
     case 'time': {
       const i = pick(text, state.times.length);
-      if (i < 0) return again([`Please reply with a number:\n${numbered(state.times)}`]);
-      return ask('name', { time: state.times[i] }, ['Last step: what name should we book under?']);
+      const h = i < 0 ? heard() : undefined;
+      const time = i >= 0 ? state.times[i] : state.times.includes(h.time) ? h.time : undefined;
+      if (!time) return again([`Please reply with a number:\n${numbered(state.times)}`]);
+      return proceed(merge({ ...state, time }, h && { ...h, time: undefined, window: undefined }), '');
     }
     case 'name': {
       const name = text.trim().replace(/\s+/g, ' ');
       if (name.length < 2 || name.length > 60 || /^\d+$/.test(name)) return again(['Please type the name for the booking.']);
-      // Check again just before booking: someone else may have taken the time while this client was choosing.
-      const still = await freeTimes(config, calendar, state.location, service, state.day, now);
-      if (!still.includes(state.time)) {
-        const times = still;
-        if (!times.length) return done([`Sorry, ${label(state.day)} has just filled up. Message “book” to pick another day.`]);
-        return ask('time', { times }, [`Sorry, ${state.time} was just booked by someone else. Can you come at another time?\n${numbered(times)}`]);
-      }
-      await calendar.book({ location: state.location, service: service.name, minutes: service.minutes, date: state.day, start: state.time, name, phone });
-      const where = keys.length > 1 ? ` ${location.name}` : '';
-      const change = location.phone ? `To change or cancel, call ${location.phone}.` : 'To change or cancel, just message us.';
-      return done([`You’re booked! ✅\n\n${service.name} at ${config.business}${where}\n${label(state.day)} at ${state.time}\nName: ${name}\n\n${change}`],
-        `New booking: ${name} (${from}), ${service.name} at ${location.name}, ${label(state.day)} ${state.time}.`);
+      return proceed({ ...state, name }, '');
+    }
+    case 'confirm': {
+      if (YES.test(text)) return book(state);
+      if (NO.test(text)) return proceed({}, 'No problem, let’s start again.\n\n');
+      return again(['Please reply 1 to book or 2 to start again.']);
     }
     default:
       return done([]);
