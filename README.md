@@ -67,7 +67,8 @@ Raspberry Pi or a small cloud server.
 ```bash
 git clone https://github.com/lawless-commits/whatsapp-booking-bot.git
 cd whatsapp-booking-bot
-npm install
+npm ci                               # install first: the tests need the WhatsApp library too
+npm test                             # every test should pass
 cp config.example.json config.json   # then put in your business, hours and services
 ```
 
@@ -174,7 +175,8 @@ Ideas are welcome, and so are pull requests:
 ## Contributing
 
 ```bash
-npm test   # runs the conversation tests, no WhatsApp needed
+npm ci     # once: some tests import the WhatsApp library, so they fail without it
+npm test   # runs every test; no phone or WhatsApp account needed
 ```
 
 Open an issue before a big change. Keep the bot free to run: no paid APIs in the core.
