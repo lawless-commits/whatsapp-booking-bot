@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { mkdtempSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { handle, freeTimes, oneAtATime } from '../src/flow.js';
+import { handle, freeTimes, oneAtATime, checkConfig } from '../src/flow.js';
 import { jsonCalendar } from '../src/calendar-json.js';
 
 const config = JSON.parse(readFileSync(new URL('../config.example.json', import.meta.url)));
@@ -118,6 +118,64 @@ test('bookings are saved all-or-nothing and load again', async () => {
   assert.equal((await jsonCalendar(file).bookings('city', '2026-12-05')).length, 1);
 });
 
+test('every open time is offered, including the afternoon', async () => {
+  // Blow dry on Tuesday 8 Dec: 08:00 to 16:20 fits before 17:00 closing, every 30 minutes = 17 times.
+  const { replies } = await chat(['book', '1', '2', '3']);
+  assert.match(replies.at(-1), /^Tuesday 8 Dec\. What time\?\n1\. 08:00\n/);
+  assert.match(replies.at(-1), /\n17\. 16:00$/);
+});
+
+test('trigger words work in any script, as whole words only', async () => {
+  const cfg = { ...config, triggers: ['записаться', 'حجز', 'book'] };
+  assert.equal((await chat(['Хочу записаться'], { cfg })).replies.length, 1, 'Cyrillic');
+  assert.equal((await chat(['أريد حجز'], { cfg })).replies.length, 1, 'Arabic');
+  assert.equal((await chat(['BOOK now'], { cfg })).replies.length, 1);
+  assert.equal((await chat(['Saw you on Facebook'], { cfg })).replies.length, 0, 'not inside other words');
+  assert.equal((await chat(['I booked last week'], { cfg })).replies.length, 0);
+});
+
+test('a day that just filled up is dropped, and is not a wrong answer', async () => {
+  const calendar = jsonCalendar();
+  let state = null;
+  for (const text of ['book', '1', '4']) state = (await handle({ state, text, from, now: NOW, config, calendar })).state; // gel nails, 60 min
+  const day = state.days[0];
+  for (const start of ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00', '17:00'])
+    await calendar.book({ location: 'city', service: 'Gel nails', minutes: 60, date: day, start });
+  const r = await handle({ state, text: '1', from, now: NOW, config, calendar });
+  assert.match(r.replies[0], /has just filled up\. Please pick another day/);
+  assert.equal(r.state.step, 'day');
+  assert.equal(r.state.wrong, 0, 'not counted against the customer');
+  assert.ok(!r.state.days.includes(day), 'full day removed');
+});
+
+test('settings problems are found before the bot starts', () => {
+  assert.deepEqual(checkConfig(config), [], 'the example is valid');
+  const bad = structuredClone(config);
+  bad.slot_minutes = 0;
+  bad.time_zone = 'Mars/Base';
+  bad.locations.city.hours[0].days = ['tuesday'];
+  bad.locations.city.hours[1].opens = '18:00';
+  bad.locations.north.services[0].minutes = 0;
+  const problems = checkConfig(bad).join('\n');
+  assert.match(problems, /"slot_minutes" must be a whole number above 0/);
+  assert.match(problems, /"time_zone" "Mars\/Base" isn't a time zone/);
+  assert.match(problems, /"tuesday" isn't a day; write it like "Tuesday"/);
+  assert.match(problems, /opens "18:00" and closes "18:00"/);
+  assert.match(problems, /location "north": every service needs a "name" and "minutes" above 0/);
+});
+
+test('settings that would break the bot silently are caught too', () => {
+  for (const triggers of [[], [''], ['book', '  '], 'book', null]) {
+    assert.match(checkConfig({ ...config, triggers }).join('\n'), /"triggers" needs a list of at least one word/, JSON.stringify(triggers));
+  }
+  const noDays = structuredClone(config);
+  delete noDays.locations.city.hours[0].days;
+  assert.match(checkConfig(noDays).join('\n'), /location "city": every hours entry needs "days"/);
+  const noZone = { ...config };
+  delete noZone.time_zone;
+  assert.match(checkConfig(noZone).join('\n'), /"time_zone" is missing/);
+});
+
 test('0 stops; wrong answers are repeated, then handed to the owner', async () => {
   assert.match((await chat(['book', '0'])).replies.at(-1), /nothing was booked/);
   const { replies, owner, state } = await chat(['book', 'hello', 'nine', '7']);
@@ -137,8 +195,5 @@ test('a half-finished booking older than 30 minutes starts over', async () => {
 test('your own config.json (if present) is valid', async (t) => {
   let own;
   try { own = JSON.parse(readFileSync(new URL('../config.json', import.meta.url))); } catch { return t.skip('no config.json'); }
-  for (const loc of Object.values(own.locations)) {
-    assert.ok(loc.name && loc.hours.length && loc.services.length);
-    for (const s of loc.services) assert.ok(s.name && s.minutes > 0);
-  }
+  assert.deepEqual(checkConfig(own), []);
 });
