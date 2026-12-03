@@ -128,8 +128,9 @@ test('every open time is offered, including the afternoon', async () => {
 test('a day split around lunch offers both parts', async () => {
   const split = structuredClone(config);
   split.locations.city.hours = [
-    { days: ['Saturday'], opens: '08:00', closes: '12:00' },
+    // Afternoon listed first, so the order check below really tests the sorting.
     { days: ['Saturday'], opens: '13:00', closes: '17:00' },
+    { days: ['Saturday'], opens: '08:00', closes: '12:00' },
   ];
   const times = await freeTimes(split, jsonCalendar(), 'city', blowDry, '2026-12-05', NOW);
   assert.ok(times.includes('11:00') && times.includes('13:00') && times.includes('16:00'), times.join(' '));
