@@ -12,6 +12,7 @@ Environment=CONFIG=/srv/booking-bot/clients/%i/config.json
 Environment=AUTH_DIR=/srv/booking-bot/clients/%i/auth
 Environment=STATE_DIR=/srv/booking-bot/clients/%i/state
 EnvironmentFile=/srv/booking-bot/clients/%i/env
+# Node must be installed system-wide (NodeSource or the distro package): ProtectHome hides per-user installs like nvm.
 ExecStart=/usr/bin/node src/main.js
 Restart=always
 RestartSec=5

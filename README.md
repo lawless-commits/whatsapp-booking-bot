@@ -101,7 +101,7 @@ the bot. On a Linux server with systemd:
 
 ```bash
 # once per server: a "bot" user that owns the business folders, and the service
-sudo useradd --system --home /srv/booking-bot bot
+sudo useradd --system --home /srv/booking-bot --shell /usr/sbin/nologin bot
 sudo mkdir -p /srv/booking-bot/clients && sudo chown bot: /srv/booking-bot/clients
 sudo cp deploy/booking-bot@.service /etc/systemd/system/ && sudo systemctl daemon-reload
 
@@ -112,7 +112,8 @@ sudo systemctl enable --now booking-bot@city-barber
 journalctl -u booking-bot@city-barber -f   # the pairing code shows here the first time
 ```
 
-The unit expects the app in `/srv/booking-bot/app` and a `bot` user. Or use Docker, one container per business:
+The unit expects the app in `/srv/booking-bot/app`, a `bot` user, and Node 22+ installed system-wide at `/usr/bin/node`
+(NodeSource or your distro's package; a per-user install such as nvm isn't visible to the service). Or use Docker, one container per business:
 
 ```bash
 docker build -t booking-bot .
