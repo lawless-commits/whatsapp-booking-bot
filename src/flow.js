@@ -15,7 +15,14 @@ const dayName = (iso) => DAYS[new Date(`${iso}T12:00:00Z`).getUTCDay()];
 const label = (iso) => { const d = new Date(`${iso}T12:00:00Z`); return `${dayName(iso)} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`; };
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
 const numbered = (items) => items.map((text, i) => `${i + 1}. ${text}`).join('\n');
-const pick = (text, count) => { const n = Number(text.trim()); return Number.isInteger(n) && n >= 1 && n <= count ? n - 1 : -1; };
+// The number a reply starts with, so "2 please" or "2, book me in" pick option 2. Not when the rest has digits or a
+// month or weekday: "10:30" or "4 Dec" is a time or date typed out, and reading it as option 10 or 4 books the wrong one.
+const pick = (text, count) => {
+  const m = text.trim().match(/^(\d+)(\D*)$/);
+  if (!m || /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|mon|tue|wed|thu|fri|sat|sun)/i.test(m[2])) return -1;
+  const n = Number(m[1]);
+  return n >= 1 && n <= count ? n - 1 : -1;
+};
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // Today's date and the minutes since midnight in the business's time zone.
@@ -112,9 +119,9 @@ export async function handle({ state, text, from, phone = '', now, config, calen
   const names = keys.map((k) => config.locations[k].name);
   // A whole word in any script: \b only knows a-z, so it would never match Cyrillic, Arabic, Greek…
   const trigger = new RegExp(`(?<![\\p{L}\\p{N}])(${(config.triggers ?? DEFAULT_TRIGGERS).map((t) => escapeRe(t.trim())).join('|')})(?![\\p{L}\\p{N}])`, 'iu');
-  // "Hi again, can I book…" partway through starts over. Not at the name step: "Booking for Thandi" answers
-  // "what name should we book under?", it doesn't start again.
-  if (state && state.step !== 'name' && trigger.test(text)) state = null;
+  // "Hi again, can I book…" partway through starts over. Not when it answers the question: at the name step
+  // ("Booking for Thandi"), or when it starts with a number ("2, book me in").
+  if (state && state.step !== 'name' && !/^\s*\d/.test(text) && trigger.test(text)) state = null;
 
   const done = (replies, owner) => ({ state: null, replies, owner });
   const ask = (step, extra, replies) => ({ state: { ...state, ...extra, step, at: +now, wrong: 0 }, replies });
