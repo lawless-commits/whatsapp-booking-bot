@@ -14,8 +14,10 @@ bookings on WhatsApp.
   Meta approval or a new number.
 - 🗓️ **Never double-books.** Taken times aren't offered, and the time is checked again just before booking.
 - 🏠 **One location or many.** With one location the bot goes straight to your services.
-- ⏰ **Reminders cut no-shows.** A day before and two hours before, customers get a reminder: reply 1 to confirm or
-  2 to cancel, which frees the slot at once. Never at night, never twice.
+- ⏰ **Reminders cut no-shows.** A day before and two hours before, customers get a reminder: reply 1 to confirm,
+  2 to cancel (the slot is free at once) or 3 to change. Never at night, never twice.
+- 🔁 **Customers manage their own bookings.** "Cancel" or "change" lists their upcoming bookings (only ones made from
+  their own chat). A change keeps the old booking until the new time is booked, and you get a note either way.
 - 🔔 **You stay in the loop.** Every booking, and every customer who gets stuck, lands in your own chat.
 - 🙋 **Leaves your other chats alone.** Only messages about booking start it. Friends, questions and complaints are
   left for you. When you reply to someone yourself, the bot stays out of that chat for two hours.
@@ -214,7 +216,6 @@ Ideas are welcome, and so are pull requests:
 
 - [ ] Calendars: Google Calendar, Booksy, Fresha, Square, Cal.com
 - [ ] Choosing a staff member
-- [ ] Customers cancelling or moving their own booking
 - [ ] Messages in other languages
 - [ ] Docker image
 
