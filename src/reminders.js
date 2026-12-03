@@ -1,22 +1,9 @@
 // Which bookings are due a reminder now, and what it says. Pure: main.js marks each one sent, then sends it.
-import { label } from './flow.js';
+import { label, localNow as local, moment } from './flow.js';
 
 const toMin = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
 const TOO_CLOSE_MS = 30 * 60e3;
 
-// The business's local date and minutes now, and the UTC moment of a local date and time.
-function local(now, timeZone) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
-    timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).formatToParts(now).map((x) => [x.type, x.value]));
-  return { iso: `${p.year}-${p.month}-${p.day}`, min: Number(p.hour) * 60 + Number(p.minute) };
-}
-function moment(date, time, timeZone) {
-  const guess = Date.parse(`${date}T${time}:00Z`);
-  const shown = local(new Date(guess), timeZone); // what the clock there says at that UTC moment
-  const drift = (Date.parse(`${shown.iso}T00:00:00Z`) + shown.min * 60e3) - guess;
-  return guess - drift;
-}
 const inQuiet = (min, { from, to }) => (toMin(from) <= toMin(to) ? min >= toMin(from) && min < toMin(to) : min >= toMin(from) || min < toMin(to));
 
 /** Reminders to send now: [{ booking, hours: [24, 2], text }]. One message per booking even if several reminder
@@ -45,5 +32,5 @@ function reminderText(b, config, today) {
   const where = Object.keys(config.locations).length > 1 && loc ? ` ${loc.name}` : '';
   const tomorrow = new Date(Date.parse(`${today}T12:00:00Z`) + 864e5).toISOString().slice(0, 10);
   const when = b.date === today ? 'today' : b.date === tomorrow ? `tomorrow, ${label(b.date)}` : `on ${label(b.date)}`;
-  return `Hi ${b.name} 👋 Just a reminder of your ${b.service} at ${config.business}${where} ${when} at ${b.start}.\nReply 1 to confirm or 2 to cancel.`;
+  return `Hi ${b.name} 👋 Just a reminder of your ${b.service} at ${config.business}${where} ${when} at ${b.start}.\nReply 1 to confirm, 2 to cancel or 3 to change.`;
 }

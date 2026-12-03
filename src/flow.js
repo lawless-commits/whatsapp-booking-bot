@@ -33,7 +33,7 @@ const pick = (text, count) => {
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // Today's date and the minutes since midnight in the business's time zone.
-function localNow(now, timeZone) {
+export function localNow(now, timeZone) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
     timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).formatToParts(now).map((x) => [x.type, x.value]));
@@ -84,18 +84,26 @@ export function checkConfig(config) {
 }
 
 // Every opening block for that day: a day can be split, e.g. 08:00-12:00 and 13:00-17:00 around lunch.
+/** The UTC moment of a local date and time in the business's time zone. */
+export function moment(date, time, timeZone) {
+  const guess = Date.parse(`${date}T${time}:00Z`);
+  const shown = localNow(new Date(guess), timeZone); // what the clock there says at that UTC moment
+  return guess - ((Date.parse(`${shown.iso}T00:00:00Z`) + shown.min * 60e3) - guess);
+}
+
 const hoursOn = (location, iso) => location.hours.filter((h) => h.days.includes(dayName(iso)));
 
 /** Start times on a day: every slot_minutes while the service fits before closing, with notice_minutes' notice,
  *  and free unless the service is allowed to overlap other bookings. */
-export async function freeTimes(config, calendar, locationKey, service, iso, now) {
+export async function freeTimes(config, calendar, locationKey, service, iso, now, ignore) {
   const location = config.locations[locationKey];
   const blocks = hoursOn(location, iso);
   if (!blocks.length) return [];
   const today = localNow(now, config.time_zone);
   if (iso < today.iso) return [];
   const earliest = iso === today.iso ? today.min + (config.notice_minutes ?? 60) : 0;
-  const booked = service.overlap ? [] : await calendar.bookings(locationKey, iso);
+  // ignore: the booking being moved, so it doesn't block a nearby new time.
+  const booked = service.overlap ? [] : (await calendar.bookings(locationKey, iso)).filter((b) => !ignore || b.id !== ignore);
   const times = new Set();
   for (const h of blocks) {
     for (let t = toMin(h.opens); t + service.minutes <= toMin(h.closes); t += config.slot_minutes ?? 30) {
@@ -107,12 +115,12 @@ export async function freeTimes(config, calendar, locationKey, service, iso, now
   return [...times].sort();
 }
 
-async function openDays(config, calendar, locationKey, service, now) {
+async function openDays(config, calendar, locationKey, service, now, ignore) {
   const days = [];
   const start = localNow(now, config.time_zone).iso;
   for (let i = 0; i < (config.days_ahead ?? 14) && days.length < 7; i++) {
     const iso = addDays(start, i);
-    if ((await freeTimes(config, calendar, locationKey, service, iso, now)).length) days.push(iso);
+    if ((await freeTimes(config, calendar, locationKey, service, iso, now, ignore)).length) days.push(iso);
   }
   return days;
 }
@@ -140,6 +148,9 @@ const onlyWords = (set) => (text) => {
 };
 const isYes = onlyWords(YES_WORDS);
 const isNo = onlyWords(NO_WORDS);
+const CANCEL_WORDS = /\b(cancel|cancellation|kanselleer)\b/i;
+// "change" alone or about a booking ("change my booking", "change the time"), never "change my look": salons hear that a lot.
+const MOVE_WORDS = /\b(reschedule|verander|skuif)\b|\b(change|move)\s+(?:my\s+|the\s+|our\s+)?(booking|appointment|appt|time|date|day)\b|^\s*(change|move)\s*[.!?]*\s*$/i;
 const inWindow = ([from, to]) => (t) => toMin(t) >= from && toMin(t) < to;
 
 /** from = how the owner's notes name the customer; phone = their number for the booking ('' if hidden).
@@ -197,7 +208,7 @@ export async function handle({ state, text, from, phone = '', chat = '', now, co
     }
     const service = loc.services[s.service];
     if (!s.day) {
-      const times = (iso) => freeTimes(config, calendar, s.location, service, iso, now);
+      const times = (iso) => freeTimes(config, calendar, s.location, service, iso, now, s.replacing);
       let note = '';
       let days;
       if (w.date) {
@@ -209,7 +220,7 @@ export async function handle({ state, text, from, phone = '', chat = '', now, co
       }
       if (!s.day) {
         if (!days) {
-          days = await openDays(config, calendar, s.location, service, now);
+          days = await openDays(config, calendar, s.location, service, now, s.replacing);
           if (!days.length) return done([`Sorry, there are no open times for ${service.name} soon. Someone from ${config.business} will message you.`],
             `${from} wants ${service.name} at ${loc.name}, but there are no open times.`);
           if (w.window) {
@@ -222,7 +233,7 @@ export async function handle({ state, text, from, phone = '', chat = '', now, co
       }
     }
     if (!s.time) {
-      const times = await freeTimes(config, calendar, s.location, service, s.day, now);
+      const times = await freeTimes(config, calendar, s.location, service, s.day, now, s.replacing);
       let note = '';
       let list = times;
       if (w.time && times.includes(w.time)) { s = { ...s, time: w.time }; intro += `${w.time}. `; } else if (w.time) {
@@ -241,7 +252,8 @@ export async function handle({ state, text, from, phone = '', chat = '', now, co
     }
     if (s.typed) {
       const where = keys.length > 1 ? ` ${loc.name}` : '';
-      return ask(s, 'confirm', {}, `${intro}Please check:\n${service.name} at ${config.business}${where}\n${label(s.day)} at ${s.time}\nName: ${s.name}\n\nReply 1 to book or 2 to start again.`);
+      const replaces = s.replacing ? `\nThis replaces your booking on ${s.replacingLabel}.` : '';
+      return ask(s, 'confirm', {}, `${intro}Please check:\n${service.name} at ${config.business}${where}\n${label(s.day)} at ${s.time}\nName: ${s.name}${replaces}\n\nReply 1 to book or 2 to start again.`);
     }
     return book(s);
   };
@@ -250,7 +262,7 @@ export async function handle({ state, text, from, phone = '', chat = '', now, co
   const book = async (s) => {
     const loc = config.locations[s.location];
     const service = loc.services[s.service];
-    const still = await freeTimes(config, calendar, s.location, service, s.day, now);
+    const still = await freeTimes(config, calendar, s.location, service, s.day, now, s.replacing);
     if (!still.includes(s.time)) {
       if (!still.length) return done([`Sorry, ${label(s.day)} has just filled up. Message “book” to pick another day.`]);
       return ask({ ...s, time: undefined }, 'time', { times: still }, `Sorry, ${s.time} was just booked by someone else. Can you come at another time?\n${numbered(still)}`);
@@ -259,30 +271,66 @@ export async function handle({ state, text, from, phone = '', chat = '', now, co
       name: s.name, phone, chat, bookedAt: +now, status: 'booked' });
     const where = keys.length > 1 ? ` ${loc.name}` : '';
     const change = loc.phone ? `To change or cancel, call ${loc.phone}.` : 'To change or cancel, just message us.';
-    return done([`You’re booked! ✅\n\n${service.name} at ${config.business}${where}\n${label(s.day)} at ${s.time}\nName: ${s.name}\n\n${change}`],
-      `New booking: ${s.name} (${from}), ${service.name} at ${loc.name}, ${label(s.day)} ${s.time}.`);
+    const reply = `You’re booked! ✅\n\n${service.name} at ${config.business}${where}\n${label(s.day)} at ${s.time}\nName: ${s.name}\n\n${change}`;
+    // A move: the old booking is cancelled only now that the new one is saved, so nobody is left without one.
+    const old = s.replacing && (await calendar.list()).find((b) => b.id === s.replacing && b.chat === chat && b.status !== 'cancelled');
+    if (old) {
+      await calendar.update(old.id, { status: 'cancelled', cancelledAt: +now, movedTo: `${s.day} ${s.time}` });
+      return done([reply], `${s.name} (${from}) moved ${service.name} from ${label(old.date)} ${old.start} to ${label(s.day)} ${s.time}.`);
+    }
+    return done([reply], `New booking: ${s.name} (${from}), ${service.name} at ${loc.name}, ${label(s.day)} ${s.time}.`);
+  };
+
+  /** This chat's bookings that haven't started and aren't cancelled, soonest first. Never anyone else's. */
+  const upcoming = async () => {
+    const here = localNow(now, config.time_zone);
+    const nowKey = `${here.iso} ${toHHMM(here.min)}`;
+    return (await calendar.list())
+      .filter((b) => chat && b.chat === chat && b.status !== 'cancelled' && `${b.date} ${b.start}` > nowKey)
+      .sort((x, y) => `${x.date} ${x.start}`.localeCompare(`${y.date} ${y.start}`));
+  };
+  const cancel = async (b) => {
+    await calendar.update(b.id, { status: 'cancelled', cancelledAt: +now });
+    const late = moment(b.date, b.start, config.time_zone) - now < 24 * 3600e3 ? ' Late cancellation (under 24 hours).' : '';
+    return done([`Your ${b.service} on ${label(b.date)} at ${b.start} is cancelled. Message us any time to book again.`],
+      `${b.name} (${from}) cancelled ${b.service} at ${config.locations[b.location]?.name ?? b.location}, ${label(b.date)} ${b.start}.${late}`);
+  };
+  /** A new time for the same service, location and name; the old booking stays until the new one is booked. */
+  const change = (b) => {
+    const j = config.locations[b.location]?.services.findIndex((x) => x.name === b.service) ?? -1;
+    const s = { location: config.locations[b.location] ? b.location : undefined, ...(j >= 0 && { service: j }), name: b.name,
+      replacing: b.id, replacingLabel: `${label(b.date)} at ${b.start}`, typed: true };
+    return proceed(s, `Let’s find a new time for your ${b.service}. `);
   };
 
   const hi = `Hi! 👋 Let’s get you booked at ${config.business}.\n\n`;
   if (!state) {
-    // A reply to a reminder: "1" confirms, "2" cancels the next reminded booking from this chat. Anything else
-    // goes on as usual, so a "thanks!" after a reminder is still left for the owner.
-    if (chat && (isYes(text) || isNo(text))) {
-      // Only visits that haven't started: an earlier one today is over, even though it's "today".
-      const here = localNow(now, config.time_zone);
-      const nowKey = `${here.iso} ${toHHMM(here.min)}`;
-      const reminded = (await calendar.list())
-        .filter((b) => b.chat === chat && b.reminders?.length && b.status !== 'cancelled' && `${b.date} ${b.start}` > nowKey)
-        .sort((a, b) => `${a.date}${a.start}`.localeCompare(`${b.date}${b.start}`))[0];
+    // A reply to a reminder: "1" confirms, "2" cancels, "3" changes the next reminded booking from this chat.
+    // Anything else goes on as usual, so a "thanks!" after a reminder is still left for the owner.
+    const three = /^\s*3[\s.!]*$/.test(text);
+    if (chat && (isYes(text) || isNo(text) || three)) {
+      const reminded = (await upcoming()).find((b) => b.reminders?.length);
       if (reminded) {
-        if (isYes(text)) {
-          await calendar.update(reminded.id, { status: 'confirmed' });
-          return done(['Thanks, see you then! 😊']);
-        }
-        await calendar.update(reminded.id, { status: 'cancelled', cancelledAt: +now });
-        return done([`Your ${reminded.service} on ${label(reminded.date)} at ${reminded.start} is cancelled. Message us any time to book again.`],
-          `${reminded.name} (${from}) cancelled ${reminded.service} at ${config.locations[reminded.location]?.name ?? reminded.location}, ${label(reminded.date)} ${reminded.start}.`);
+        if (three) return change(reminded);
+        if (isNo(text)) return cancel(reminded);
+        await calendar.update(reminded.id, { status: 'confirmed' });
+        return done(['Thanks, see you then! 😊']);
       }
+    }
+    // "cancel" or "change": this chat's own upcoming bookings only. Short messages, or ones about a booking or a
+    // service, so "I have to cancel our lunch on Friday" is left for the owner.
+    // shortcut: reads the first 1,000 characters, like understand(): MOVE_WORDS took 13 s on "change" + 60,000 spaces.
+    const head = text.slice(0, 1000);
+    const wantsChange = MOVE_WORDS.test(head);
+    if (chat && (wantsChange || CANCEL_WORDS.test(head)) && (trigger.test(head) || heard().service || head.trim().split(/\s+/).length <= 5)) {
+      const mine = await upcoming();
+      if (!mine.length) {
+        return done([`I couldn’t find a booking from this chat. Someone from ${config.business} will help you.`],
+          `${from} asked to cancel or change a booking, but none was made from this chat (maybe booked by phone or on another app). Please help them.`);
+      }
+      if (mine.length === 1) return wantsChange ? change(mine[0]) : cancel(mine[0]);
+      const labels = mine.map((x) => `${x.service}, ${label(x.date)} at ${x.start}`);
+      return ask({ action: wantsChange ? 'change' : 'cancel', ids: mine.map((x) => x.id), labels }, 'manage', {}, `Which booking?\n${numbered(labels)}${HINT}`);
     }
     const h = heard();
     // A booking starts with a trigger word, or with a service and when ("blow dry Friday morning"). A service alone
@@ -291,7 +339,7 @@ export async function handle({ state, text, from, phone = '', chat = '', now, co
     if (!trigger.test(text) && !(h.service && when)) return { state: null, replies: [] };
     return proceed(merge({}, h), hi);
   }
-  if (CANCEL.test(text)) return done(['No problem, nothing was booked. Message us any time to book.']);
+  if (CANCEL.test(text)) return done([state.step === 'manage' ? 'No problem, nothing was changed.' : 'No problem, nothing was booked. Message us any time to book.']);
 
   // The answer to the question asked: a number from the list, or the same thing typed out.
   switch (state.step) {
@@ -316,7 +364,7 @@ export async function handle({ state, text, from, phone = '', chat = '', now, co
       const day = i >= 0 ? state.days[i] : state.days.includes(h.date) ? h.date : undefined;
       if (!day) return again([`Please reply with a number:\n${numbered(state.days.map(label))}`]);
       const loc = config.locations[state.location];
-      if (!(await freeTimes(config, calendar, state.location, loc.services[state.service], day, now)).length) {
+      if (!(await freeTimes(config, calendar, state.location, loc.services[state.service], day, now, state.replacing)).length) {
         // Not the customer's mistake: drop the full day and ask again without counting a wrong answer.
         const days = state.days.filter((d) => d !== day);
         if (!days.length) return done([`Sorry, ${loc.name} has just filled up. Message “book” to try again later.`]);
@@ -336,9 +384,20 @@ export async function handle({ state, text, from, phone = '', chat = '', now, co
       if (name.length < 2 || name.length > 60 || /^\d+$/.test(name)) return again(['Please type the name for the booking.']);
       return proceed({ ...state, name }, '');
     }
+    case 'manage': {
+      const i = pick(text, state.ids.length);
+      if (i < 0) return again([`Please reply with a number:\n${numbered(state.labels)}`]);
+      const b = (await upcoming()).find((x) => x.id === state.ids[i]);
+      if (!b) return done(['Sorry, that booking has just changed. Message “cancel” or “change” to try again.']);
+      return state.action === 'change' ? change(b) : cancel(b);
+    }
     case 'confirm': {
       if (isYes(text)) return book(state);
-      if (isNo(text)) return proceed({}, 'No problem, let’s start again.\n\n');
+      if (isNo(text)) {
+        // Starting again during a move keeps it a move, so the old booking is never left alongside a new one.
+        const old = state.replacing && (await upcoming()).find((x) => x.id === state.replacing);
+        return old ? change(old) : proceed({}, 'No problem, let’s start again.\n\n');
+      }
       return again(['Please reply 1 to book or 2 to start again.']);
     }
     default:

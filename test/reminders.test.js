@@ -17,7 +17,7 @@ test('the 24-hour reminder is due from 24 hours before, with the details and how
   assert.deepEqual(dueReminders([booking()], config, at('2026-12-04T10:29')), [], 'not yet');
   const [due] = dueReminders([booking()], config, at('2026-12-04T10:30'));
   assert.deepEqual(due.hours, [24]);
-  assert.equal(due.text, 'Hi Thandi 👋 Just a reminder of your Blow dry at Example Hair Studio City Centre tomorrow, Saturday 5 Dec at 10:30.\nReply 1 to confirm or 2 to cancel.');
+  assert.equal(due.text, 'Hi Thandi 👋 Just a reminder of your Blow dry at Example Hair Studio City Centre tomorrow, Saturday 5 Dec at 10:30.\nReply 1 to confirm, 2 to cancel or 3 to change.');
 });
 
 test('a reminder already sent is never due again (also after a restart)', async () => {
