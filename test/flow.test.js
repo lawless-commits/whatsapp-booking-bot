@@ -217,6 +217,14 @@ test('answering the name question with "Booking for…" books, it doesn\'t start
   assert.equal(calendar.all.length, 1);
 });
 
+test('answers with words after the number count: "2 please", "2, book me in"', async () => {
+  const { replies, calendar } = await chat(['book', '1 please', '2, book me in please', '1 thanks', '1', 'Thandi']);
+  assert.match(replies.at(-1), /^You’re booked! ✅\n\nBlow dry at Example Hair Studio City Centre/);
+  assert.equal(calendar.all.length, 1);
+  const { state } = await chat(['book', 'one']);
+  assert.equal(state.wrong, 1, 'a word alone is still not an answer');
+});
+
 test('a half-finished booking older than 30 minutes starts over', async () => {
   const calendar = jsonCalendar();
   const { state } = await handle({ state: null, text: 'book', from, now: NOW, config, calendar });
