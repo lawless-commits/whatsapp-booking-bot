@@ -268,9 +268,11 @@ export async function handle({ state, text, from, phone = '', chat = '', now, co
     // A reply to a reminder: "1" confirms, "2" cancels the next reminded booking from this chat. Anything else
     // goes on as usual, so a "thanks!" after a reminder is still left for the owner.
     if (chat && (isYes(text) || isNo(text))) {
-      const today = new Intl.DateTimeFormat('en-CA', { timeZone: config.time_zone }).format(now);
+      // Only visits that haven't started: an earlier one today is over, even though it's "today".
+      const here = localNow(now, config.time_zone);
+      const nowKey = `${here.iso} ${toHHMM(here.min)}`;
       const reminded = (await calendar.list())
-        .filter((b) => b.chat === chat && b.reminders?.length && b.status !== 'cancelled' && b.date >= today)
+        .filter((b) => b.chat === chat && b.reminders?.length && b.status !== 'cancelled' && `${b.date} ${b.start}` > nowKey)
         .sort((a, b) => `${a.date}${a.start}`.localeCompare(`${b.date}${b.start}`))[0];
       if (reminded) {
         if (isYes(text)) {

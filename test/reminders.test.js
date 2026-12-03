@@ -72,3 +72,13 @@ test('replying 1 confirms and 2 cancels, freeing the slot; other chat is not tou
   assert.deepEqual((await run('1', booking())).r.replies, [], 'no reminder sent: "1" alone is not a booking reply');
   assert.deepEqual((await run('thanks!')).r.replies, [], 'chat after a reminder is left for the owner');
 });
+
+test('a reply is about the upcoming visit, never one that already happened today', async () => {
+  const calendar = jsonCalendar();
+  const chat = booking().chat;
+  await calendar.book(booking({ id: 'this-morning', date: '2026-12-05', start: '08:00', reminders: [24, 2] }));
+  await calendar.book(booking({ id: 'tomorrow', date: '2026-12-06', start: '10:00', reminders: [24] }));
+  const r = await handle({ state: null, text: '2', from: '+27821234567', phone: '+27821234567', chat, now: at('2026-12-05T10:00'), config, calendar });
+  assert.match(r.replies[0], /^Your Blow dry on Sunday 6 Dec at 10:00 is cancelled/);
+  assert.deepEqual(calendar.all.map((b) => [b.id, b.status]), [['this-morning', 'booked'], ['tomorrow', 'cancelled']]);
+});
