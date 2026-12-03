@@ -98,7 +98,7 @@ When you're happy, start it without `ONLY_FROM`. To keep it running after restar
   "business": "Example Hair Studio",
   "location_word": "salon",            // "Which salon?" ("branch", "studio", …)
   "time_zone": "Africa/Johannesburg",  // any IANA time zone
-  "triggers": ["book", "booking", "appointment"],  // words that start a booking (add your languages)
+  "triggers": ["book", "booking", "appointment"],  // words that start a booking, in any language or script
   "slot_minutes": 30,                  // start times every 30 minutes
   "notice_minutes": 60,                // earliest booking is an hour from now
   "days_ahead": 14,                    // how far ahead to look for open days
@@ -118,6 +118,9 @@ When you're happy, start it without `ONLY_FROM`. To keep it running after restar
   }
 }
 ```
+
+The bot checks these settings when it starts and stops with a clear list of anything wrong, for example
+`"tuesday" isn't a day; write it like "Tuesday"`.
 
 `"overlap": true` lets a service be booked even when another booking is already at that time. This is useful for
 quick services that a free stylist can fit in, such as cuts. Everything else waits for a free slot.

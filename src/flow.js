@@ -8,7 +8,6 @@ const DEFAULT_TRIGGERS = ['book', 'booking', 'bookings', 'appointment', 'appt'];
 const CANCEL = /^\s*(0|cancel|stop)\s*$/i;
 const SESSION_MINUTES = 30;
 const MAX_WRONG = 3;
-const MAX_TIMES = 12;
 
 const toMin = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
 const toHHMM = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
@@ -25,6 +24,32 @@ function localNow(now, timeZone) {
     timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).formatToParts(now).map((x) => [x.type, x.value]));
   return { iso: `${p.year}-${p.month}-${p.day}`, min: Number(p.hour) * 60 + Number(p.minute) };
+}
+
+/** Problems in the settings, as plain sentences ([] if none). A bad value would otherwise fail silently, or with
+ *  slot_minutes 0 loop forever and freeze every chat. */
+export function checkConfig(config) {
+  const problems = [];
+  const time = /^([01]\d|2[0-3]):[0-5]\d$/;
+  if (!config.business) problems.push('"business" is missing');
+  try { new Intl.DateTimeFormat('en', { timeZone: config.time_zone }); } catch { problems.push(`"time_zone" ${JSON.stringify(config.time_zone)} isn't a time zone, e.g. "Africa/Johannesburg"`); }
+  for (const key of ['slot_minutes', 'notice_minutes', 'days_ahead']) {
+    const v = config[key];
+    if (v !== undefined && !(Number.isInteger(v) && v >= (key === 'slot_minutes' || key === 'days_ahead' ? 1 : 0))) problems.push(`"${key}" must be a whole number${key === 'notice_minutes' ? '' : ' above 0'}`);
+  }
+  const locations = Object.entries(config.locations ?? {});
+  if (!locations.length) problems.push('"locations" is empty');
+  for (const [key, loc] of locations) {
+    if (!loc.name) problems.push(`location "${key}" has no "name"`);
+    if (!loc.hours?.length) problems.push(`location "${key}" has no "hours"`);
+    for (const h of loc.hours ?? []) {
+      for (const d of h.days ?? []) if (!DAYS.includes(d)) problems.push(`location "${key}": "${d}" isn't a day; write it like "Tuesday"`);
+      if (!time.test(h.opens) || !time.test(h.closes) || h.opens >= h.closes) problems.push(`location "${key}": opens "${h.opens}" and closes "${h.closes}" must be times like "08:00", opening first`);
+    }
+    if (!loc.services?.length) problems.push(`location "${key}" has no "services"`);
+    for (const s of loc.services ?? []) if (!s.name || !(Number.isInteger(s.minutes) && s.minutes > 0)) problems.push(`location "${key}": every service needs a "name" and "minutes" above 0`);
+  }
+  return problems;
 }
 
 const hoursOn = (location, iso) => location.hours.find((h) => h.days.includes(dayName(iso)));
@@ -75,7 +100,8 @@ export async function handle({ state, text, from, phone = '', now, config, calen
   if (state && now - state.at > SESSION_MINUTES * 60e3) state = null; // an old half-finished booking starts over
   const keys = Object.keys(config.locations);
   const names = keys.map((k) => config.locations[k].name);
-  const trigger = new RegExp(`\\b(${(config.triggers ?? DEFAULT_TRIGGERS).map(escapeRe).join('|')})\\b`, 'i');
+  // A whole word in any script: \b only knows a-z, so it would never match Cyrillic, Arabic, Greek…
+  const trigger = new RegExp(`(?<![\\p{L}\\p{N}])(${(config.triggers ?? DEFAULT_TRIGGERS).map(escapeRe).join('|')})(?![\\p{L}\\p{N}])`, 'iu');
 
   const done = (replies, owner) => ({ state: null, replies, owner });
   const ask = (step, extra, replies) => ({ state: { ...state, ...extra, step, at: +now, wrong: 0 }, replies });
@@ -121,8 +147,13 @@ export async function handle({ state, text, from, phone = '', now, config, calen
     case 'day': {
       const i = pick(text, state.days.length);
       if (i < 0) return again([`Please reply with a number:\n${numbered(state.days.map(label))}`]);
-      const times = (await freeTimes(config, calendar, state.location, service, state.days[i], now)).slice(0, MAX_TIMES);
-      if (!times.length) return again([`Sorry, ${label(state.days[i])} has just filled up. Please pick another day:\n${numbered(state.days.map(label))}`]);
+      const times = await freeTimes(config, calendar, state.location, service, state.days[i], now);
+      if (!times.length) {
+        // Not the customer's mistake: drop the full day and ask again without counting a wrong answer.
+        const days = state.days.filter((d) => d !== state.days[i]);
+        if (!days.length) return done([`Sorry, ${location.name} has just filled up. Message “book” to try again later.`]);
+        return ask('day', { days }, [`Sorry, ${label(state.days[i])} has just filled up. Please pick another day:\n${numbered(days.map(label))}`]);
+      }
       return ask('time', { day: state.days[i], times }, [`${label(state.days[i])}. What time?\n${numbered(times)}`]);
     }
     case 'time': {
@@ -136,7 +167,7 @@ export async function handle({ state, text, from, phone = '', now, config, calen
       // Check again just before booking: someone else may have taken the time while this client was choosing.
       const still = await freeTimes(config, calendar, state.location, service, state.day, now);
       if (!still.includes(state.time)) {
-        const times = still.slice(0, MAX_TIMES);
+        const times = still;
         if (!times.length) return done([`Sorry, ${label(state.day)} has just filled up. Message “book” to pick another day.`]);
         return ask('time', { times }, [`Sorry, ${state.time} was just booked by someone else. Can you come at another time?\n${numbered(times)}`]);
       }

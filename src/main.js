@@ -5,11 +5,16 @@
 // CONFIG = settings file (default config.json).
 import makeWASocket, { DisconnectReason, useMultiFileAuthState } from '@whiskeysockets/baileys';
 import { readFileSync, existsSync, mkdirSync } from 'node:fs';
-import { handle, oneAtATime } from './flow.js';
+import { handle, oneAtATime, checkConfig } from './flow.js';
 import { jsonCalendar, saveJson } from './calendar-json.js';
 import { toAnswer } from './incoming.js';
 
 const config = JSON.parse(readFileSync(process.env.CONFIG ?? 'config.json', 'utf8'));
+const problems = checkConfig(config);
+if (problems.length) {
+  console.error(`Please fix ${process.env.CONFIG ?? 'config.json'}:\n- ${problems.join('\n- ')}`);
+  process.exit(1);
+}
 const digits = (s) => (s ?? '').replace(/\D/g, '');
 const WA_NUMBER = digits(process.env.WA_NUMBER);
 const OWNER = digits(process.env.OWNER_NUMBER) || WA_NUMBER;
