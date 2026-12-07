@@ -160,7 +160,7 @@ const CANCEL_WORDS = /\b(cancel|cancellation|kanselleer)\b/i;
 // "change" alone or about a booking ("change my booking", "change the time"), never "change my look": salons hear that a lot.
 const MOVE_WORDS = /\b(reschedule|verander|skuif)\b|\b(change|move)\s+(?:my\s+|the\s+|our\s+)?(booking|appointment|appt|time|date|day)\b|^\s*(change|move)\s*[.!?]*\s*$/i;
 // Built-in questions, answered from the settings. Phrases, not single words: "can you open the gate" isn't about hours.
-const HOURS_Q = /\b(are|is)\s+(you|u|it|the salon)\s+(open|closed)\b|\bopen(ing)?\s+(hours|times|on|today|tomorrow|now)\b|\b(when|what time)\b.*\b(open|close|closing)\b|\b(trading|opening)\s+hours\b|\b(is|are)\s+julle\s+(oop|toe)\b|\bhoe laat\b.*\b(oop|toe)\b/i;
+const HOURS_Q = /\b(are|is)\s+(you|u|it|the salon)\s+(open|closed)\b|\bopen(ing)?\s+(hours|times|on|today|tomorrow|now)\b|\b(when|what time)\W+(?:\w+\W+){0,4}?(open|close|closing)\b|\b(trading|opening)\s+hours\b|\b(is|are)\s+julle\s+(oop|toe)\b|\bhoe laat\b\W+(?:\w+\W+){0,4}?(oop|toe)\b/i;
 const ADDRESS_Q = /\b(address|adres|directions|where are you|where is the salon|waar is julle)\b/i;
 const keyword = (words) => new RegExp(`(?<![\\p{L}\\p{N}])(${words.map((w) => escapeRe(w.trim())).join('|')})(?![\\p{L}\\p{N}])`, 'iu');
 

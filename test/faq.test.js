@@ -27,7 +27,8 @@ test('the address is answered from the settings', async () => {
 
 test('the owner\'s own questions and answers, and several at once', async () => {
   assert.equal((await ask('how much is a blowout?')).replies[0], 'Our prices are on our website, or reply “book” to see what’s free.');
-  const both = (await ask('is there parking, and what does it cost?')).replies[0];
+  assert.equal((await ask('how much does a colour cost?')).replies[0], 'Our prices are on our website, or reply “book” to see what’s free.');
+  const both = (await ask('is there parking, and what are your prices?')).replies[0];
   assert.match(both, /^Our prices are on our website.*\n\nThere’s free parking right outside\.$/s);
 });
 
@@ -37,9 +38,24 @@ test('a booking request wins over a question in the same message', async () => {
 });
 
 test('only a keyword gets an answer; everything else stays with the owner', async () => {
-  for (const text of ['Hi Natalie, how are you?', 'thanks so much!', 'can you open the gate for my mom', 'I parked outside', 'see you soon']) {
+  for (const text of [
+    'Hi Natalie, how are you?',
+    'thanks so much!',
+    'can you open the gate for my mom',
+    'I parked outside',
+    'see you soon',
+    'when you have a moment, can you close the account',
+    'the cost of living is crazy',
+    'how much do I owe you',
+  ]) {
     assert.deepEqual((await ask(text)).replies, [], text);
   }
+});
+
+test('hours phrases still match when open/close is a few words after when', async () => {
+  assert.match((await ask('When do you guys close on Fridays?')).replies[0], /^Our opening hours:/);
+  assert.match((await ask('what time do you open tomorrow')).replies[0], /^Our opening hours:/);
+  assert.match((await ask('hoe laat is julle oop')).replies[0], /^Our opening hours:/);
 });
 
 test('a salon with no addresses or Q&As still answers hours, and nothing else', async () => {

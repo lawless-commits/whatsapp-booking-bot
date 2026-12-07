@@ -147,7 +147,7 @@ docker run -d --restart=always --user "$(id -u bot):$(id -g bot)" \
   "quiet_hours": { "from": "20:00", "to": "07:00" },  // reminders due at night wait for the morning
   "summary_time": "07:00",             // your morning list of today's bookings; null for none
   "faq": [                             // your own answers; opening hours and addresses are answered for you
-    { "keywords": ["price", "cost", "how much"], "answer": "Our prices are on our website." }
+    { "keywords": ["price", "prices", "price list", "how much is", "how much does"], "answer": "Our prices are on our website." }
   ],
   "locations": {
     "city": {
