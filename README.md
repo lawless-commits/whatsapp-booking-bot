@@ -18,6 +18,8 @@ bookings on WhatsApp.
   2 to cancel (the slot is free at once) or 3 to change. Never at night, never twice.
 - 🔁 **Customers manage their own bookings.** "Cancel" or "change" lists their upcoming bookings (only ones made from
   their own chat). A change keeps the old booking until the new time is booked, and you get a note either way.
+- 💬 **Answers the usual questions.** Opening hours and addresses come from your settings, and you can add your own
+  answers by keyword (prices, parking…). Anything else is left for you.
 - 🔔 **You stay in the loop.** Every booking, and every customer who gets stuck, lands in your own chat.
 - 🙋 **Leaves your other chats alone.** Only messages about booking start it. Friends, questions and complaints are
   left for you. When you reply to someone yourself, the bot stays out of that chat for two hours.
@@ -143,9 +145,14 @@ docker run -d --restart=always --user "$(id -u bot):$(id -g bot)" \
   "days_ahead": 14,                    // how far ahead to look for open days
   "reminder_hours": [24, 2],           // reminders this many hours before a visit; leave out for none
   "quiet_hours": { "from": "20:00", "to": "07:00" },  // reminders due at night wait for the morning
+  "summary_time": "07:00",             // your morning list of today's bookings; null for none
+  "faq": [                             // your own answers; opening hours and addresses are answered for you
+    { "keywords": ["price", "prices", "price list", "how much is", "how much does"], "answer": "Our prices are on our website." }
+  ],
   "locations": {
     "city": {
       "name": "City Centre",
+      "address": "12 Example Street",  // optional: for "what's your address?"
       "phone": "010 000 0000",         // optional: shown for changes and cancellations
       "hours": [
         { "days": ["Tuesday", "Wednesday", "Thursday"], "opens": "08:00", "closes": "17:00" },
@@ -189,6 +196,8 @@ quick services that a free stylist can fit in, such as cuts. Everything else wai
   fills what it's sure of; ties and gaps go back to the menu.
 - `src/reminders.js` decides which bookings are due a reminder. `main.js` checks every minute, marks each one sent
   before sending it (so a restart can't send it twice), and replies of 1 or 2 confirm or cancel the booking.
+- `src/summary.js` writes your morning message (today's bookings per location, sent once a day). `npm run bookings >
+  bookings.csv` exports upcoming bookings for Excel or LibreOffice.
 - `src/incoming.js` decides which messages to answer: private text chats only, never groups, status updates or
   your own messages.
 - `src/lock.js` stops a second copy running on the same `STATE_DIR`.

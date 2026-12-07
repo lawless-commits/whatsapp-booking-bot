@@ -20,9 +20,34 @@
     "from": "20:00",
     "to": "07:00"
   },
+  "summary_time": "07:00",
+  "faq": [
+    {
+      "keywords": [
+        "price",
+        "prices",
+        "price list",
+        "how much is",
+        "how much does"
+      ],
+      "answer": "Our prices are on our website, or reply \u201cbook\u201d to see what\u2019s free."
+    },
+    {
+      "keywords": [
+        "parking"
+      ],
+      "answer": "There\u2019s free parking right outside."
+    }
+  ],
   "locations": {
     "city": {
       "name": "City Centre",
+      "aliases": [
+        "city",
+        "town",
+        "cbd"
+      ],
+      "address": "12 Example Street, City Centre",
       "phone": "010 000 0000",
       "hours": [
         {
@@ -86,15 +111,14 @@
             "manicure"
           ]
         }
-      ],
-      "aliases": [
-        "city",
-        "town",
-        "cbd"
       ]
     },
     "north": {
       "name": "Northside",
+      "aliases": [
+        "north"
+      ],
+      "address": "5 Sample Road, Northside",
       "hours": [
         {
           "days": [
@@ -125,9 +149,6 @@
             "beard"
           ]
         }
-      ],
-      "aliases": [
-        "north"
       ]
     }
   }

@@ -57,6 +57,13 @@ export function checkConfig(config) {
     const v = config[key];
     if (v !== undefined && !(Number.isInteger(v) && v >= (key === 'slot_minutes' || key === 'days_ahead' ? 1 : 0))) problems.push(`"${key}" must be a whole number${key === 'notice_minutes' ? '' : ' above 0'}`);
   }
+  if (config.summary_time !== undefined && config.summary_time !== null && !time.test(config.summary_time)) {
+    problems.push('"summary_time" must be a time like "07:00", or null for no morning summary');
+  }
+  if (config.faq !== undefined && !(Array.isArray(config.faq) && config.faq.every((f) => typeof f?.answer === 'string' && f.answer.trim()
+    && Array.isArray(f.keywords) && f.keywords.length && f.keywords.every((k) => typeof k === 'string' && k.trim())))) {
+    problems.push('"faq" must be a list like [{ "keywords": ["parking"], "answer": "Free parking outside." }]');
+  }
   if (config.reminder_hours !== undefined && !(Array.isArray(config.reminder_hours) && config.reminder_hours.every((h) => Number.isFinite(h) && h > 0))) {
     problems.push('"reminder_hours" must be a list of hours before a visit, like [24, 2]');
   }
@@ -68,6 +75,7 @@ export function checkConfig(config) {
   for (const [key, loc] of locations) {
     if (!loc.name) problems.push(`location "${key}" has no "name"`);
     if (!aliasesOk(loc.aliases)) problems.push(`location "${key}": "aliases" must be a list of words, like ["town"]`);
+    if (loc.address !== undefined && !(typeof loc.address === 'string' && loc.address.trim())) problems.push(`location "${key}": "address" must be text`);
     if (!loc.hours?.length) problems.push(`location "${key}" has no "hours"`);
     for (const h of loc.hours ?? []) {
       if (!h.days?.length) problems.push(`location "${key}": every hours entry needs "days"`);
@@ -91,7 +99,7 @@ export function moment(date, time, timeZone) {
   return guess - ((Date.parse(`${shown.iso}T00:00:00Z`) + shown.min * 60e3) - guess);
 }
 
-const hoursOn = (location, iso) => location.hours.filter((h) => h.days.includes(dayName(iso)));
+export const hoursOn = (location, iso) => location.hours.filter((h) => h.days.includes(dayName(iso)));
 
 /** Start times on a day: every slot_minutes while the service fits before closing, with notice_minutes' notice,
  *  and free unless the service is allowed to overlap other bookings. */
@@ -151,6 +159,28 @@ const isNo = onlyWords(NO_WORDS);
 const CANCEL_WORDS = /\b(cancel|cancellation|kanselleer)\b/i;
 // "change" alone or about a booking ("change my booking", "change the time"), never "change my look": salons hear that a lot.
 const MOVE_WORDS = /\b(reschedule|verander|skuif)\b|\b(change|move)\s+(?:my\s+|the\s+|our\s+)?(booking|appointment|appt|time|date|day)\b|^\s*(change|move)\s*[.!?]*\s*$/i;
+// Built-in questions, answered from the settings. Phrases, not single words: "can you open the gate" isn't about hours.
+const HOURS_Q = /\b(are|is)\s+(you|u|it|the salon)\s+(open|closed)\b|\bopen(ing)?\s+(hours|times|on|today|tomorrow|now)\b|\b(when|what time)\W+(?:\w+\W+){0,4}?(open|close|closing)\b|\b(trading|opening)\s+hours\b|\b(is|are)\s+julle\s+(oop|toe)\b|\bhoe laat\b\W+(?:\w+\W+){0,4}?(oop|toe)\b/i;
+const ADDRESS_Q = /\b(address|adres|directions|where are you|where is the salon|waar is julle)\b/i;
+const keyword = (words) => new RegExp(`(?<![\\p{L}\\p{N}])(${words.map((w) => escapeRe(w.trim())).join('|')})(?![\\p{L}\\p{N}])`, 'iu');
+
+/** The answer to a common question, or undefined: opening hours and addresses from the settings, then the owner's
+ *  own Q&As (keywords -> answer). Only a match gets an answer; everything else is left for the owner. */
+export function faqAnswer(text, config) {
+  const answers = [];
+  const locs = Object.values(config.locations);
+  if (HOURS_Q.test(text)) {
+    const lines = locs.map((l) => `${l.name}: ${l.hours.map((h) => `${h.days.join(', ')} ${h.opens} to ${h.closes}`).join(' · ')}`);
+    answers.push(`Our opening hours:\n${lines.join('\n')}\nWe’re closed on the other days.`);
+  }
+  const placed = locs.filter((l) => l.address);
+  if (placed.length && ADDRESS_Q.test(text)) {
+    answers.push(`Where to find us:\n${placed.map((l) => `${l.name}: ${l.address}${l.phone ? ` (${l.phone})` : ''}`).join('\n')}`);
+  }
+  for (const f of config.faq ?? []) if (keyword(f.keywords).test(text) && !answers.includes(f.answer)) answers.push(f.answer);
+  return answers.length ? answers.join('\n\n') : undefined;
+}
+
 const inWindow = ([from, to]) => (t) => toMin(t) >= from && toMin(t) < to;
 
 /** from = how the owner's notes name the customer; phone = their number for the booking ('' if hidden).
@@ -336,7 +366,11 @@ export async function handle({ state, text, from, phone = '', chat = '', now, co
     // A booking starts with a trigger word, or with a service and when ("blow dry Friday morning"). A service alone
     // ("my nails broke lol") or a day alone ("see you Friday") is left for the owner.
     const when = h.date || h.dateOptions || h.time || h.window;
-    if (!trigger.test(text) && !(h.service && when)) return { state: null, replies: [] };
+    if (!trigger.test(text) && !(h.service && when)) {
+      // Not a booking: a common question gets its answer; anything else is left for the owner.
+      const answer = faqAnswer(head, config);
+      return answer ? done([answer]) : { state: null, replies: [] };
+    }
     return proceed(merge({}, h), hi);
   }
   if (CANCEL.test(text)) return done([state.step === 'manage' ? 'No problem, nothing was changed.' : 'No problem, nothing was booked. Message us any time to book.']);
