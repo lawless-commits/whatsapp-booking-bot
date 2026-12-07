@@ -201,6 +201,8 @@ quick services that a free stylist can fit in, such as cuts. Everything else wai
 - `src/incoming.js` decides which messages to answer: private text chats only, never groups, status updates or
   your own messages.
 - `src/lock.js` stops a second copy running on the same `STATE_DIR`.
+- `src/ops.js` handles reconnect backoff, `state/health.json`, daily backups under `state/backups/`, and one-shot
+  owner notes after a long outage or a logout.
 - `src/main.js` connects to WhatsApp through [Baileys](https://github.com/WhiskeySockets/Baileys), the same way
   WhatsApp Web does. It answers private chats only, one message at a time per chat, and shows "typing…" at a
   human pace.
@@ -208,6 +210,39 @@ quick services that a free stylist can fit in, such as cuts. Everything else wai
 Only one copy of the bot can run at a time (`state/bot.lock`): a second copy would answer everyone twice. Customers
 can send `0` to stop at any time, or ask to book again to start over. A half-finished booking resets after 30 minutes. After three answers
 it can't use, the bot hands the customer over to you.
+
+## Keeping it running
+
+- **Reconnect:** network blips retry with exponential backoff (5s → 10s → … up to 5 minutes). Bookings and half-finished
+  chats stay on disk, so a restart does not double-send or lose a confirmed booking.
+- **Health:** every minute the bot writes `state/health.json` (`connected`, `lastTickAt`, last message time). Use it
+  from a monitor, or just open it when something feels wrong.
+- **Backups:** once a day it copies `bookings.json`, `chats.json` and `summary.json` into `state/backups/YYYY-MM-DD/`
+  and keeps the last 7 days.
+- **Owner alerts:** after about 10 minutes offline, you get one WhatsApp note when it comes back. If the link is
+  logged out, the logs (and a note if anything can still send) tell you to delete `auth/` and pair again.
+- **Logs:** the bot prints to stdout. With systemd, rotate via journald (`journalctl -u booking-bot@city-barber`).
+  With Docker, set a log size limit, for example `--log-opt max-size=10m --log-opt max-file=3`.
+
+### If WhatsApp logs the bot out
+
+1. Stop the service (`systemctl stop booking-bot@city-barber` or stop the container).
+2. Delete that business’s `auth/` folder (only `auth/`, not `state/`).
+3. Start it again and enter the new pairing code from the logs on the phone
+   (**WhatsApp → Linked devices → Link with phone number instead**).
+4. Saved bookings in `state/` are unchanged.
+
+## For the business owner (one page)
+
+- Customers message your normal WhatsApp number. They can type what they want or pick from numbered options.
+- They can **cancel** or **change** bookings made from their own chat; you still get a note either way.
+- Friends, complaints and anything that isn’t booking (or a question you put in `faq`) stay for you — the bot stays quiet.
+- If you reply in a chat yourself, the bot stays out of that chat for two hours.
+- Reminders (if you turned them on) ask the customer to reply **1** confirm, **2** cancel, **3** change.
+- Each morning (if `summary_time` is set) you get today’s bookings in your own chat.
+- Export: on the server, `npm run bookings > bookings.csv`.
+- To delete a customer’s data on request, remove their rows from `state/bookings.json` (and ask your installer if you
+  want help). Keep `auth/` private — anyone with it can use your WhatsApp.
 
 ## Good to know
 
@@ -226,7 +261,7 @@ Ideas are welcome, and so are pull requests:
 - [ ] Calendars: Google Calendar, Booksy, Fresha, Square, Cal.com
 - [ ] Choosing a staff member
 - [ ] Messages in other languages
-- [ ] Docker image
+- [ ] Official WhatsApp Cloud API transport (same booking flow)
 
 ## Contributing
 
